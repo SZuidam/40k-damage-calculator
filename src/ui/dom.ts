@@ -27,12 +27,26 @@ export interface Option {
   label: string;
 }
 
-export function select(attrs: Attrs, options: Option[], selected: string | number): HTMLSelectElement {
+/** Options shown under a heading in a select (an <optgroup>). */
+export interface OptionGroup {
+  group: string;
+  options: Option[];
+}
+
+/** A select with `options` (plain options and option groups, in order) and `selected` picked. */
+export function select(attrs: Attrs, options: (Option | OptionGroup)[], selected: string | number): HTMLSelectElement {
   const el = h('select', attrs);
-  for (const option of options) {
-    const opt = h('option', { value: option.value }, option.label);
-    if (String(option.value) === String(selected)) opt.selected = true;
-    el.append(opt);
+  const option = (o: Option) => {
+    const opt = h('option', { value: o.value }, o.label);
+    if (String(o.value) === String(selected)) opt.selected = true;
+    return opt;
+  };
+  for (const entry of options) {
+    if ('group' in entry) {
+      if (entry.options.length > 0) el.append(h('optgroup', { label: entry.group }, ...entry.options.map(option)));
+    } else {
+      el.append(option(entry));
+    }
   }
   return el;
 }

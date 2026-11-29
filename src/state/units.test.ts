@@ -8,6 +8,7 @@ const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type:
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
   name: 'Intercessors',
+  customKeywords: [],
   armyId: 'sm',
   toughness: 4,
   save: 3,
@@ -128,7 +129,7 @@ describe('armies and detachments', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null },
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
   });
   const marines = (): Army => ({
@@ -178,5 +179,27 @@ describe('armies and detachments', () => {
     expect(armySummary({ ...marines(), id: 'x', detachments: [marines().detachments[0]] }, units)).toBe('1 army rule · 1 detachment · no units');
     expect(detachmentSummary(marines().detachments[0])).toBe('1 rule');
     expect(detachmentSummary(marines().detachments[1])).toBe('No rules');
+  });
+});
+
+describe('custom keywords of units', () => {
+  const keywords = [
+    { id: 'k-gravis', name: 'Gravis' },
+    { id: 'k-term', name: 'Terminator' },
+  ];
+
+  it('copies and compares them, in any order', () => {
+    const a = unit({ customKeywords: ['k-gravis', 'k-term'] });
+    const copy = copyUnit(a);
+    expect(copy.customKeywords).not.toBe(a.customKeywords);
+    expect(sameUnit(a, copy)).toBe(true);
+    expect(sameUnit(a, { ...copy, customKeywords: ['k-term', 'k-gravis'] })).toBe(true);
+    expect(sameUnit(a, { ...copy, customKeywords: ['k-gravis'] })).toBe(false);
+    expect(newUnit().customKeywords).toEqual([]);
+  });
+
+  it('names them in the summary after the built-in ones, in the list’s order', () => {
+    expect(unitSummary(unit({ customKeywords: ['k-term', 'k-gravis', 'k-gone'] }), keywords)).toMatch(/· Infantry, Gravis, Terminator ·/);
+    expect(unitSummary(unit({ customKeywords: ['k-term'] }))).not.toMatch(/Terminator/);
   });
 });

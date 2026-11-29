@@ -1,6 +1,6 @@
 import { h } from './dom';
 
-export type DrawerTab = 'armies' | 'units' | 'settings';
+export type DrawerTab = 'armies' | 'units' | 'keywords' | 'settings';
 
 export interface DrawerPanel {
   tab: DrawerTab;

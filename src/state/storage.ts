@@ -11,6 +11,7 @@ import {
   type Detachment,
   type AttackConditions,
   type AttackerSelection,
+  type CustomKeyword,
   type DamageRerollThresholds,
   type DefenderKeyword,
   type DefenderSelection,
@@ -25,6 +26,7 @@ import {
   type WeaponType,
 } from '../types';
 import { uid } from './ids';
+import { pruneUnitKeywords } from './keywords';
 import { DEFAULT_UNIT_MODELS, DEFAULT_WEAPON_COUNT, defaultArmyId, newLoadout, reconcileAttacker, reconcileDefender } from './loadout';
 import { pickStats } from './presets';
 import { BUILTIN_CONDITIONS, allAbilities, pruneToggles, sortConditions } from './unitAbilities';
@@ -39,6 +41,11 @@ export interface StoredState {
   armies: Army[];
   /** Units the user defined, each with its own weapons. May be empty. */
   units: Unit[];
+  /**
+   * The user's own keywords (one global list, not per army), for units and ability conditions.
+   * Saves from before they existed have none.
+   */
+  keywords: CustomKeyword[];
   /** The attacking unit on the main page and the weapons it carries. */
   attacker: AttackerSelection;
   /** The defending unit on the main page and its size. */
@@ -77,7 +84,7 @@ const exampleWeapon = (name: string, attacks: string, ap: number, type: WeaponTy
  * bolt pistol, close combat weapon), picked on both sides: 5 bolt rifles into 5 Intercessors.
  */
 export function defaultState(): StoredState {
-  return withExample({ armies: [], units: [], attacker: noAttacker(), defender: noDefender(), conditions: noConditions(), toggles: [], iterations: DEFAULT_ITERATIONS, damageRerolls: defaultDamageRerolls() });
+  return withExample({ armies: [], units: [], keywords: [], attacker: noAttacker(), defender: noDefender(), conditions: noConditions(), toggles: [], iterations: DEFAULT_ITERATIONS, damageRerolls: defaultDamageRerolls() });
 }
 
 /** `state` plus the example army and unit, picked on both sides with the bolt rifle carried. Only for a state without armies or units. */
@@ -92,6 +99,7 @@ function withExample(state: StoredState): StoredState {
     invuln: null,
     wounds: 2,
     keywords: ['infantry'],
+    customKeywords: [],
     weapons: [exampleWeapon('Bolt rifle', '2', -1), exampleWeapon('Bolt pistol', '1', 0), exampleWeapon('Close combat weapon', '3', 0, 'melee')],
     abilities: [],
   };
@@ -153,6 +161,9 @@ function normalise(raw: unknown): StoredState {
   const armies = list(raw.armies, toArmy);
   // A unit whose army is gone moves to "No army".
   const units = list(raw.units, toUnit).map((u) => (u.armyId === null || armies.some((a) => a.id === u.armyId) ? u : { ...u, armyId: null }));
+  const keywords = toKeywordList(raw.keywords);
+  // Units drop keywords that are gone. Abilities keep theirs: validation flags them (they never match).
+  pruneUnitKeywords(units, keywords);
   const attacker = toAttacker(raw.attacker);
   const defender = toDefenderSelection(raw.defender);
   // Nothing saved for a side (a v4 save): its army dropdown starts on the first army with units.
@@ -165,6 +176,7 @@ function normalise(raw: unknown): StoredState {
   return {
     armies,
     units,
+    keywords,
     attacker,
     defender,
     conditions: toConditions(raw.conditions),
@@ -210,6 +222,27 @@ function toDefenderSelection(value: unknown): DefenderSelection {
 }
 
 const optionalId = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+
+/**
+ * The user's keywords: each with a trimmed, non-empty name (a missing id gets a new one); entries
+ * with an id already seen are dropped. Saves from before keywords existed have none.
+ */
+function toKeywordList(value: unknown): CustomKeyword[] {
+  const out: CustomKeyword[] = [];
+  for (const k of Array.isArray(value) ? value : []) {
+    const keyword = toCustomKeyword(k);
+    if (keyword && !out.some((o) => o.id === keyword.id)) out.push(keyword);
+  }
+  return out;
+}
+
+function toCustomKeyword(value: unknown): CustomKeyword | null {
+  if (!isRecord(value) || typeof value.name !== 'string' || value.name.trim() === '') return null;
+  return { id: typeof value.id === 'string' && value.id !== '' ? value.id : uid('keyword'), name: value.name.trim() };
+}
+
+/** Non-empty strings without duplicates, in order (keyword ids or, in share files, keyword names). */
+const toStrings = (value: unknown): string[] => (Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === 'string' && v.trim() !== ''))] : []);
 
 /** The non-empty string ids of a list (saves from before detachments have none); reconciled afterwards. */
 const toIds = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v !== '') : []);
@@ -377,7 +410,9 @@ function toAbilityCondition(value: unknown): AbilityCondition {
     toggle: c.toggle === true || legacy.some((s) => typeof s.name === 'string' && s.name.trim() !== ''),
     conditions: sortConditions(conditions),
     weaponType: c.weaponType === 'ranged' || c.weaponType === 'melee' ? c.weaponType : 'any',
-    targetKeyword: DEFENDER_KEYWORDS.find((k) => k === c.targetKeyword) ?? null,
+    // Built-in keys or custom keyword ids. Unknown ones are kept for validation to flag.
+    targetKeyword: typeof c.targetKeyword === 'string' && c.targetKeyword.trim() !== '' ? c.targetKeyword : null,
+    unitKeywords: toStrings(c.unitKeywords),
   };
 }
 
@@ -435,7 +470,8 @@ function toUnitWeapon(value: unknown): StoredWeapon | null {
 }
 
 /**
- * A unit: a name, its stat line and keywords, and its weapons.
+ * A unit: a name, its stat line and keywords, and its weapons. Its custom keywords are read as
+ * strings (ids, or names in a share file); unknown ids are pruned once the keyword list is known.
  * Malformed weapons are dropped; out-of-range stats are kept for validation to flag.
  */
 export function toUnit(value: unknown): Unit | null {
@@ -445,6 +481,7 @@ export function toUnit(value: unknown): Unit | null {
     name: value.name,
     armyId: typeof value.armyId === 'string' ? value.armyId : null,
     ...toUnitStats(value),
+    customKeywords: toStrings(value.customKeywords),
     weapons: list(value.weapons, toUnitWeapon),
     abilities: list(value.abilities, toUnitAbility),
   };

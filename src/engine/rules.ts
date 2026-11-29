@@ -175,8 +175,8 @@ export function antiCriticalWound(abilities: Pick<WeaponAbilities, 'anti'>, keyw
 }
 
 /** Whether a target with these keywords is a Monster or a Vehicle (null: no target, so neither). */
-export function isMonsterOrVehicle(keywords: readonly DefenderKeyword[] | null): boolean {
-  return keywords !== null && keywords.some((k) => MONSTER_VEHICLE.includes(k));
+export function isMonsterOrVehicle(keywords: readonly string[] | null): boolean {
+  return keywords !== null && keywords.some((k) => (MONSTER_VEHICLE as readonly string[]).includes(k));
 }
 
 /**
@@ -185,7 +185,7 @@ export function isMonsterOrVehicle(keywords: readonly DefenderKeyword[] | null):
  * switched off, and so dropped from that list. Without a target (null) or against any other
  * target, a copy of `abilities`. Never changes `abilities`.
  */
-export function abilitiesAgainst(abilities: WeaponAbilities, keywords: readonly DefenderKeyword[] | null): WeaponAbilities {
+export function abilitiesAgainst(abilities: WeaponAbilities, keywords: readonly string[] | null): WeaponAbilities {
   const out = copyAbilities(abilities);
   if (!isMonsterOrVehicle(keywords) || out.notVsMonsterVehicle.length === 0) return out;
   for (const key of out.notVsMonsterVehicle) {

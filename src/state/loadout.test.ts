@@ -22,6 +22,7 @@ const weapon = (id: string, name: string, attacks = '1'): StoredWeapon => ({ id,
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
   name: 'Intercessors',
+  customKeywords: [],
   armyId: 'sm',
   toughness: 4,
   save: 3,
@@ -203,10 +204,10 @@ describe('abilities in the loadout', () => {
     name: 'Shock Assault',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null },
+    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }],
   };
-  const oath: UnitAbility = { ...shock, id: 'a-oath', name: 'Oath', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
+  const oath: UnitAbility = { ...shock, id: 'a-oath', name: 'Oath', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
   const squad = () => {
     const u = unit();
     u.weapons[2].type = 'melee';
@@ -234,7 +235,7 @@ describe('abilities in the loadout', () => {
     const u = squad();
     u.weapons[0].damage = 'D3';
     u.weapons[1].damage = 'D6+1';
-    const reroll: UnitAbility = { ...shock, id: 'a-dmg', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'rerollDamage' }] };
+    const reroll: UnitAbility = { ...shock, id: 'a-dmg', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'rerollDamage' }] };
     const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [reroll], toggles: [], keywords: null, damageRerolls: { d3: 3, d6: 5 } });
     expect(profiles.map((p) => p.modifiers.rerollDamageBelow)).toEqual([3, 5, 0]);
   });
@@ -249,8 +250,17 @@ describe('abilities in the loadout', () => {
     expect(u.weapons[0].abilities.sustainedHits).toBe('1');
   });
 
+  it('applies an ability whose target keyword is one of the user’s own when the defender has it', () => {
+    const u = squad();
+    const hunter: UnitAbility = { ...shock, id: 'a-hunt', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: [] }, effects: [{ kind: 'roll', roll: 'wound', amount: 1 }] };
+    const run = (keywords: string[] | null) => resolveLoadout(u, allCarried(u), noConditions(), { abilities: [hunter], toggles: [], keywords }).map((p) => p.modifiers.wound);
+    expect(run(['infantry', 'k-term'])).toEqual([1, 1, 1]);
+    expect(run(['infantry'])).toEqual([0, 0, 0]);
+    expect(run(null)).toEqual([0, 0, 0]);
+  });
+
   describe('the defender’s abilities', () => {
-    const ironHide: UnitAbility = { ...shock, id: 'a-hide', name: 'Iron Hide', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'woundPenalty', strongerOnly: true }] };
+    const ironHide: UnitAbility = { ...shock, id: 'a-hide', name: 'Iron Hide', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'woundPenalty', strongerOnly: true }] };
     const strength = (u: Unit, ...values: number[]) => values.forEach((s, i) => (u.weapons[i].strength = s));
     const wound = (profiles: { modifiers: { wound: number } }[]) => profiles.map((p) => p.modifiers.wound);
 
@@ -264,7 +274,7 @@ describe('abilities in the loadout', () => {
 
     it('compares the Strength after the attacker’s abilities', () => {
       const u = squad();
-      const strong: UnitAbility = { ...shock, id: 'a-strong', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'stat', stat: 'strength', amount: 1 }, { kind: 'roll', roll: 'wound', amount: 1 }] };
+      const strong: UnitAbility = { ...shock, id: 'a-strong', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'strength', amount: 1 }, { kind: 'roll', roll: 'wound', amount: 1 }] };
       const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [strong], toggles: [], keywords: ['infantry'], defense: { abilities: [ironHide], toughness: 4 } });
       expect(profiles.map((p) => p.strength)).toEqual([5, 5, 5]);
       // +1 to wound from the attacker and -1 from the defender cancel out.
@@ -285,6 +295,10 @@ describe('abilities in the loadout', () => {
       // "Target" is the attacker for a defending unit: the Intercessors are Infantry, the defender a Monster.
       expect(run({ targetKeyword: 'infantry' })).toEqual([-1, -1, -1]);
       expect(run({ targetKeyword: 'monster' })).toEqual([0, 0, 0]);
+      // The attacker's own keywords count too.
+      expect(run({ targetKeyword: 'k-gravis' })).toEqual([0, 0, 0]);
+      u.customKeywords = ['k-gravis'];
+      expect(run({ targetKeyword: 'k-gravis' })).toEqual([-1, -1, -1]);
     });
   });
 

@@ -54,10 +54,14 @@ export function statsSummary(w: WeaponStats): string {
   return `${melee ? 'Melee · ' : ''}A ${w.attacks} · ${melee ? 'WS' : 'BS'} ${skillValue(w)} · S ${w.strength} · AP ${w.ap} · D ${w.damage}${abilities ? ` · ${abilities}` : ''}`;
 }
 
-/** "T4 · Sv 3+ · Inv 4+ · W2", plus " · Vehicle, Monster" when it has keywords. */
-export function statLine(d: UnitStats): string {
+/**
+ * "T4 · Sv 3+ · Inv 4+ · W2", plus " · Vehicle, Monster" when it has keywords, followed by the
+ * names in `custom` (the unit's own keywords).
+ */
+export function statLine(d: UnitStats, custom: readonly string[] = []): string {
   const save = d.save >= 7 ? 'Sv –' : `Sv ${d.save}+`;
   const invuln = d.invuln === null ? '' : ` · Inv ${d.invuln}+`;
-  const keywords = d.keywords.length === 0 ? '' : ` · ${d.keywords.map((k) => KEYWORD_NAMES[k]).join(', ')}`;
+  const names = [...d.keywords.map((k) => KEYWORD_NAMES[k]), ...custom];
+  const keywords = names.length === 0 ? '' : ` · ${names.join(', ')}`;
   return `T${d.toughness} · ${save}${invuln} · W${d.wounds}${keywords}`;
 }

@@ -11,6 +11,20 @@ export const KEYWORD_NAMES: Record<DefenderKeyword, string> = {
 };
 
 /**
+ * A keyword the user defined ("Gravis", "Terminator"), in one global list (not per army). Units
+ * can carry it and ability conditions can use it; weapon Anti-X can't (built-in keywords only).
+ */
+export interface CustomKeyword {
+  /** From uid('keyword'), so it never equals a built-in key. */
+  id: string;
+  /** 1–40 characters, unique (case-insensitive) and not the name of a built-in keyword. */
+  name: string;
+}
+
+/** A keyword in an ability condition or a context: a built-in key ('vehicle', …) or the id of a CustomKeyword. */
+export type KeywordRef = string;
+
+/**
  * Weapon abilities that change the attack sequence. A critical hit / wound is an
  * unmodified roll of 6 (Anti-X Y+ lowers the critical wound to Y+ against keyword X).
  */
@@ -276,8 +290,14 @@ export interface AbilityCondition {
   conditions: (keyof AttackConditions)[];
   /** Only weapons of this type, or any weapon. */
   weaponType: WeaponType | 'any';
-  /** Only against a target with this keyword ("+1 to wound against Monsters"), or any target. */
-  targetKeyword: DefenderKeyword | null;
+  /** Only against a target with this keyword ("+1 to wound against Monsters"), built-in or custom, or any target. */
+  targetKeyword: KeywordRef | null;
+  /**
+   * Only for units with any of these keywords ("Gravis units get +1 to hit"), built-in or custom;
+   * [] for every unit. An attacking unit counts with its attached leader's keywords; a defensive
+   * ability checks the defending unit. A rule whose keywords the unit lacks is left out.
+   */
+  unitKeywords: KeywordRef[];
 }
 
 /** The characteristics an ability can raise with +X. */
@@ -370,6 +390,11 @@ export interface Unit extends UnitStats {
   name: string;
   /** The army the unit belongs to, or null for "No army". */
   armyId: string | null;
+  /**
+   * The ids of the user's own keywords the unit has (CustomKeyword), in the keyword list's order.
+   * `keywords` holds the built-in ones, which are all the engine and Anti-X know.
+   */
+  customKeywords: string[];
   weapons: StoredWeapon[];
   /** The unit's own abilities, and (appliesTo 'ledUnit') those it gives the unit it leads. */
   abilities: UnitAbility[];
