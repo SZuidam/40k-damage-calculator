@@ -1,4 +1,5 @@
 import {
+  ANTI_KEYWORDS,
   DEFENDER_KEYWORDS,
   MAX_DAMAGE_REROLL_BELOW,
   RESTRICTABLE_ABILITIES,
@@ -26,7 +27,7 @@ import {
   type WeaponType,
 } from '../types';
 import { uid } from './ids';
-import { pruneUnitKeywords } from './keywords';
+import { promoteBuiltinKeywords, pruneUnitKeywords } from './keywords';
 import { DEFAULT_UNIT_MODELS, DEFAULT_WEAPON_COUNT, defaultArmyId, newLoadout, reconcileAttacker, reconcileDefender } from './loadout';
 import { pickStats } from './presets';
 import { BUILTIN_CONDITIONS, allAbilities, pruneToggles, sortConditions } from './unitAbilities';
@@ -162,6 +163,8 @@ function normalise(raw: unknown): StoredState {
   // A unit whose army is gone moves to "No army".
   const units = list(raw.units, toUnit).map((u) => (u.armyId === null || armies.some((a) => a.id === u.armyId) ? u : { ...u, armyId: null }));
   const keywords = toKeywordList(raw.keywords);
+  // Keywords of the user's own that have since become built-in ones ("Character") turn into those.
+  promoteBuiltinKeywords(keywords, armies, units);
   // Units drop keywords that are gone. Abilities keep theirs: validation flags them (they never match).
   pruneUnitKeywords(units, keywords);
   const attacker = toAttacker(raw.attacker);
@@ -345,7 +348,7 @@ function toRestrictions(value: unknown, has: Pick<WeaponAbilities, RestrictableA
 function toAnti(value: unknown): WeaponAbilities['anti'] {
   const anti: WeaponAbilities['anti'] = {};
   if (!isRecord(value)) return anti;
-  for (const keyword of DEFENDER_KEYWORDS) {
+  for (const keyword of ANTI_KEYWORDS) {
     const y = value[keyword];
     if (typeof y === 'number' && Number.isFinite(y)) anti[keyword] = y;
   }

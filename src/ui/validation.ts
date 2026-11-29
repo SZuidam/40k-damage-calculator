@@ -1,7 +1,7 @@
 import { maxValue, tryParseDice } from '../engine/dice';
 import { activeAbilities, parseAntiValue } from '../state/abilities';
 import { builtinKeywordByName, isBuiltinKeyword } from '../state/keywords';
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, type AbilityEffect, type Army, type CustomKeyword, type DefenderProfile, type Detachment, type Unit, type UnitAbility, type WeaponAbilities, type WeaponStats } from '../types';
+import { ANTI_KEYWORDS, KEYWORD_NAMES, type AbilityEffect, type Army, type CustomKeyword, type DefenderProfile, type Detachment, type Unit, type UnitAbility, type WeaponAbilities, type WeaponStats } from '../types';
 
 export type FieldErrors<T> = Partial<Record<keyof T, string>>;
 
@@ -62,7 +62,7 @@ function abilityError(a: WeaponAbilities): string | undefined {
 
 /** Y of every Anti-X Y+ must be a whole number 2–6 (it can come out of range from storage or an import). */
 function antiError(a: WeaponAbilities): string | undefined {
-  for (const keyword of DEFENDER_KEYWORDS) {
+  for (const keyword of ANTI_KEYWORDS) {
     const y = a.anti[keyword];
     if (y !== undefined && !(Number.isInteger(y) && y >= 2 && y <= 6)) return `Anti-${KEYWORD_NAMES[keyword]}: Y must be between 2+ and 6+`;
   }

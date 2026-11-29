@@ -1,7 +1,7 @@
 import { MAX_CONSTANT, formatDiceSum, tryParseDice } from '../engine/dice';
 import { abilitiesAgainst, damageRerollBelow, strongerReroll } from '../engine/rules';
 import {
-  DEFENDER_KEYWORDS,
+  ANTI_KEYWORDS,
   DEFENSIVE_EFFECT_KINDS,
   RESTRICTABLE_ABILITIES,
   WEAPON_TYPE_NAMES,
@@ -306,7 +306,7 @@ export function grantAbilities(base: WeaponAbilities, granted: WeaponAbilities):
   for (const key of ['sustainedHits', 'blast', 'cleave', 'rapidFire', 'melta'] as const) {
     if (out[key] === null && granted[key] !== null && tryParseDice(granted[key])) out[key] = normaliseDice(granted[key]);
   }
-  for (const keyword of DEFENDER_KEYWORDS) {
+  for (const keyword of ANTI_KEYWORDS) {
     const y = granted.anti[keyword];
     if (y === undefined || !Number.isInteger(y) || y < 2 || y > 6) continue;
     const own = out.anti[keyword];

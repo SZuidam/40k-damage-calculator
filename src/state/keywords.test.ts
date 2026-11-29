@@ -12,6 +12,7 @@ import {
   keywordRefs,
   keywordUsage,
   newKeyword,
+  promoteBuiltinKeywords,
   pruneUnitKeywords,
   removeKeywordFromUnits,
   sortKeywordRefs,
@@ -68,6 +69,8 @@ describe('keyword names', () => {
     expect(keywordNames(list)('k-gravis')).toBe('Gravis');
     expect(builtinKeywordNames('k-gravis')).toBe(UNKNOWN_KEYWORD);
     expect(builtinKeywordNames('fly')).toBe('Fly');
+    expect(keywordName('epicHero', list)).toBe('Epic Hero');
+    expect(isBuiltinKeyword('explosives')).toBe(true);
   });
 
   it('finds keywords by name, ignoring case and spaces', () => {
@@ -75,6 +78,8 @@ describe('keyword names', () => {
     expect(findKeywordByName(list, 'Centurion')).toBeUndefined();
     expect(builtinKeywordByName('MONSTER')).toBe('monster');
     expect(builtinKeywordByName('Gravis')).toBeUndefined();
+    expect(builtinKeywordByName(' epic hero ')).toBe('epicHero');
+    expect(builtinKeywordByName('Smoke')).toBe('smoke');
   });
 
   it('sorts the keyword list by name in place', () => {
@@ -133,5 +138,34 @@ describe('keywordUsage', () => {
     expect(abilityUsesKeyword(rule('A', { unitKeywords: ['vehicle', 'k-term'] }), 'k-term')).toBe(true);
     expect(abilityUsesKeyword(rule('A', { targetKeyword: 'k-term' }), 'k-term')).toBe(true);
     expect(abilityUsesKeyword(rule('A'), 'k-term')).toBe(false);
+  });
+});
+
+describe('promoteBuiltinKeywords', () => {
+  it('turns keywords of the user’s own named like a built-in one into it, in units and conditions', () => {
+    const character: CustomKeyword = { id: 'k-char', name: 'character' };
+    const epic: CustomKeyword = { id: 'k-epic', name: 'Epic Hero' };
+    const keywords = [character, epic, gravis];
+    const armyRule = rule('Heroic', { unitKeywords: ['k-char', 'character', 'k-gravis'], targetKeyword: 'k-epic' });
+    const detachmentRule = rule('Duel', { targetKeyword: 'k-char' });
+    const unitRule = rule('Lead', { unitKeywords: ['k-epic'] });
+    const armies: Army[] = [{ id: 'sm', name: 'Space Marines', abilities: [armyRule], detachments: [{ id: 'd1', name: 'Gladius', abilities: [detachmentRule] }] }];
+    const units = [unit({ keywords: ['psyker', 'infantry'], customKeywords: ['k-char', 'k-gravis', 'k-epic'], abilities: [unitRule] }), unit({ id: 'u2' })];
+    expect(promoteBuiltinKeywords(keywords, armies, units)).toBe(2);
+    expect(keywords).toEqual([gravis]);
+    expect(units[0].keywords).toEqual(['psyker', 'infantry', 'character', 'epicHero']);
+    expect(units[0].customKeywords).toEqual(['k-gravis']);
+    expect(units[1]).toEqual(unit({ id: 'u2' }));
+    expect(armyRule.when).toMatchObject({ unitKeywords: ['character', 'k-gravis'], targetKeyword: 'epicHero' });
+    expect(detachmentRule.when.targetKeyword).toBe('character');
+    expect(unitRule.when.unitKeywords).toEqual(['epicHero']);
+  });
+
+  it('leaves everything alone when no name matches a built-in keyword', () => {
+    const keywords = [...list];
+    const units = [unit()];
+    expect(promoteBuiltinKeywords(keywords, [], units)).toBe(0);
+    expect(keywords).toEqual(list);
+    expect(units[0]).toEqual(unit());
   });
 });

@@ -13,13 +13,13 @@ import {
   withoutAnti,
   type ValueAbilityKey,
 } from '../state/abilities';
-import type { DefenderKeyword, WeaponAbilities } from '../types';
+import type { AntiKeyword, WeaponAbilities } from '../types';
 import { openAbilityValuePopover } from './abilityValuePopover';
 import { field, h } from './dom';
 import { abilityValueError, antiValueError } from './validation';
 
 /** `data-ability` of an Anti chip, used to focus it again after a change: "anti-vehicle-monster". */
-const antiChipId = (keywords: DefenderKeyword[]) => `anti-${keywords.join('-')}`;
+const antiChipId = (keywords: AntiKeyword[]) => `anti-${keywords.join('-')}`;
 
 export interface WeaponAbilityEditorOptions {
   /** Id of the "Add ability…" select. */
@@ -80,7 +80,7 @@ export function weaponAbilityEditor(options: WeaponAbilityEditorOptions): Weapon
   };
 
   /** Ask for Y of Anti-X Y+ and set it for every keyword in `keywords` (one chip). */
-  const askAnti = async (keywords: DefenderKeyword[], anchor: HTMLElement, initial: string, placeBy?: HTMLElement): Promise<boolean> => {
+  const askAnti = async (keywords: AntiKeyword[], anchor: HTMLElement, initial: string, placeBy?: HTMLElement): Promise<boolean> => {
     const label = antiName(keywords);
     const value = await openAbilityValuePopover({
       container: abilityEditor,

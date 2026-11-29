@@ -1,5 +1,13 @@
-/** Defender keywords that weapon abilities can target. The array order is the display order. */
-export const DEFENDER_KEYWORDS = ['vehicle', 'monster', 'psyker', 'infantry', 'fly'] as const;
+/** The built-in keywords that weapon Anti-X can target. The array order is the display order. */
+export const ANTI_KEYWORDS = ['vehicle', 'monster', 'psyker', 'infantry', 'fly'] as const;
+export type AntiKeyword = (typeof ANTI_KEYWORDS)[number];
+
+/**
+ * The built-in keywords, available in every army and locked (they can't be renamed or deleted):
+ * the Anti-X ones, then keywords without logic of their own that units carry and ability
+ * conditions use. The array order is the display order.
+ */
+export const DEFENDER_KEYWORDS = [...ANTI_KEYWORDS, 'character', 'epicHero', 'walker', 'smoke', 'explosives'] as const;
 export type DefenderKeyword = (typeof DEFENDER_KEYWORDS)[number];
 
 export const KEYWORD_NAMES: Record<DefenderKeyword, string> = {
@@ -8,6 +16,11 @@ export const KEYWORD_NAMES: Record<DefenderKeyword, string> = {
   psyker: 'Psyker',
   infantry: 'Infantry',
   fly: 'Fly',
+  character: 'Character',
+  epicHero: 'Epic Hero',
+  walker: 'Walker',
+  smoke: 'Smoke',
+  explosives: 'Explosives',
 };
 
 /**
@@ -46,7 +59,7 @@ export interface WeaponAbilities {
    * Anti-X Y+: Y (2–6) per keyword X. Against a target with keyword X, an unmodified wound
    * roll of Y+ is a critical wound (it always wounds). E.g. `{ vehicle: 4, monster: 4 }`.
    */
-  anti: Partial<Record<DefenderKeyword, number>>;
+  anti: Partial<Record<AntiKeyword, number>>;
   /**
    * Rapid Fire X: X extra attacks per model while the target is within half range
    * (`AttackConditions.halfRange`), as a dice expression rolled per attacking model; null for none.

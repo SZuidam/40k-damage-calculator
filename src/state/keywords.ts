@@ -111,3 +111,33 @@ export function builtinKeywordByName(name: string): DefenderKeyword | undefined 
   const key = name.trim().toLowerCase();
   return DEFENDER_KEYWORDS.find((k) => KEYWORD_NAMES[k].toLowerCase() === key);
 }
+
+/**
+ * Turn keywords of the user's own that are named like a built-in keyword (made before that
+ * keyword was built in, such as "Character") into the built-in one, in place: units carry the
+ * built-in key instead and abilities refer to it, and the custom keyword leaves the list.
+ * Returns how many keywords were turned.
+ */
+export function promoteBuiltinKeywords(keywords: CustomKeyword[], armies: readonly Army[], units: readonly Unit[]): number {
+  const builtinOf = new Map<string, DefenderKeyword>();
+  for (const k of keywords) {
+    const builtin = builtinKeywordByName(k.name);
+    if (builtin) builtinOf.set(k.id, builtin);
+  }
+  if (builtinOf.size === 0) return 0;
+  const toRef = (ref: KeywordRef): KeywordRef => builtinOf.get(ref) ?? ref;
+  const abilities = [...armies.flatMap((a) => [...a.abilities, ...a.detachments.flatMap((d) => d.abilities)]), ...units.flatMap((u) => u.abilities)];
+  for (const ability of abilities) {
+    ability.when.unitKeywords = [...new Set(ability.when.unitKeywords.map(toRef))];
+    if (ability.when.targetKeyword !== null) ability.when.targetKeyword = toRef(ability.when.targetKeyword);
+  }
+  for (const unit of units) {
+    const promoted = unit.customKeywords.flatMap((id) => builtinOf.get(id) ?? []);
+    if (promoted.length === 0) continue;
+    unit.keywords = DEFENDER_KEYWORDS.filter((k) => unit.keywords.includes(k) || promoted.includes(k));
+    unit.customKeywords = unit.customKeywords.filter((id) => !builtinOf.has(id));
+  }
+  const kept = keywords.filter((k) => !builtinOf.has(k.id));
+  keywords.splice(0, keywords.length, ...kept);
+  return builtinOf.size;
+}

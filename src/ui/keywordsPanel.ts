@@ -1,5 +1,5 @@
 import { keywordUsage, newKeyword, removeKeywordFromUnits, sortKeywords, type KeywordUsage } from '../state/keywords';
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, type Army, type CustomKeyword, type Unit } from '../types';
+import { ANTI_KEYWORDS, DEFENDER_KEYWORDS, KEYWORD_NAMES, MONSTER_VEHICLE, type Army, type CustomKeyword, type DefenderKeyword, type Unit } from '../types';
 import { h } from './dom';
 import { confirmDialog, promptName } from './modal';
 import { keywordNameError } from './validation';
@@ -16,6 +16,14 @@ export interface KeywordsPanelOptions {
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Why a built-in keyword is locked, as its chip's tooltip. */
+function builtinTitle(k: DefenderKeyword): string {
+  const locked = 'so it can’t be renamed or deleted.';
+  if (MONSTER_VEHICLE.includes(k)) return `Built in: used by Anti-X and the non-Monster / non-Vehicle limits, ${locked}`;
+  if ((ANTI_KEYWORDS as readonly DefenderKeyword[]).includes(k)) return `Built in: used by Anti-X, ${locked}`;
+  return `Built in: available in every army, ${locked}`;
+}
 
 /** "Used by 3 units · 2 rules", or "Not used yet". */
 export function usageText(usage: KeywordUsage): string {
@@ -45,7 +53,7 @@ export class KeywordsPanel {
     const builtins = h(
       'ul',
       { class: 'keyword-chips', 'aria-label': 'Built-in keywords' },
-      ...DEFENDER_KEYWORDS.map((k) => h('li', { class: 'chip keyword-chip', title: 'Built in: used by Anti-X and the non-Monster / non-Vehicle limits, so it can’t be renamed or deleted.' }, h('span', { 'aria-hidden': 'true', class: 'keyword-lock' }, '🔒'), KEYWORD_NAMES[k])),
+      ...DEFENDER_KEYWORDS.map((k) => h('li', { class: 'chip keyword-chip', title: builtinTitle(k) }, h('span', { 'aria-hidden': 'true', class: 'keyword-lock' }, '🔒'), KEYWORD_NAMES[k])),
     );
 
     this.element = h(
@@ -56,7 +64,7 @@ export class KeywordsPanel {
         { class: 'panel-hint' },
         'Keywords such as Gravis or Terminator, for every army. Give them to units in the Units tab, and use them in the When of an ability: “Gravis units get +1 to hit”, “+1 to wound against Terminators”.',
       ),
-      h('section', { class: 'settings-section' }, h('h3', {}, 'Built-in'), builtins, h('p', { class: 'panel-hint' }, 'Weapon abilities like Anti-Vehicle only know these.')),
+      h('section', { class: 'settings-section' }, h('h3', {}, 'Built-in'), builtins, h('p', { class: 'panel-hint' }, `Available in every army. Anti-X works with ${ANTI_KEYWORDS.map((k) => KEYWORD_NAMES[k]).join(', ')}.`)),
       h('section', { class: 'settings-section' }, h('h3', {}, 'Your keywords'), this.list, this.empty, h('div', { class: 'panel-actions-group' }, add)),
     );
     this.render();

@@ -525,6 +525,17 @@ describe('keywords of the user’s own in files', () => {
     expect(target.keywords?.map((k) => k.name)).toEqual(['Gravis']);
   });
 
+  it('turns custom keywords of older files that are now built in (Epic Hero, Explosives) into the built-in ones', () => {
+    const parsed = parseShareText(
+      file([{ name: 'Hero', army: null, toughness: 4, save: 3, invuln: null, wounds: 5, keywords: ['infantry'], customKeywords: ['Epic Hero', 'explosives'], weapons: [] }]),
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    const target = emptyState();
+    expect(applyImport(parsed.data, planImport(parsed.data, target), target, 'rename').keywords).toBe(0);
+    expect(target.units[0].keywords).toEqual(['infantry', 'epicHero', 'explosives']);
+    expect(target.units[0].customKeywords).toEqual([]);
+  });
+
   it('reads files without custom keywords (older exports)', () => {
     const data = roundTrip();
     expect(data.units.every((u) => u.customKeywords === undefined)).toBe(true);

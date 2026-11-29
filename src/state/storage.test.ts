@@ -595,4 +595,13 @@ describe('keywords of the user’s own', () => {
     const when = load(v5({ keywords: [gravis], units })).units[0].abilities[0].when;
     expect(when).toMatchObject({ unitKeywords: ['k-gone'], targetKeyword: 'k-gone' });
   });
+
+  it('turns keywords of the user’s own that are now built in (like Walker) into the built-in ones', () => {
+    const units = [intercessors({ customKeywords: ['k-walker', 'k-gravis'], abilities: [rule({ unitKeywords: ['k-walker'] })] as unknown as Unit['abilities'] })];
+    const state = load(v5({ keywords: [gravis, { id: 'k-walker', name: 'Walker' }], units }));
+    expect(state.keywords).toEqual([gravis]);
+    expect(state.units[0].keywords).toContain('walker');
+    expect(state.units[0].customKeywords).toEqual(['k-gravis']);
+    expect(state.units[0].abilities[0].when.unitKeywords).toEqual(['walker']);
+  });
 });

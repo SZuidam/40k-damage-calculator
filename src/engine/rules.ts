@@ -1,4 +1,4 @@
-import { MONSTER_VEHICLE, copyAbilities, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type RerollKind, type RollModifiers, type WeaponAbilities, type WeaponProfile } from '../types';
+import { ANTI_KEYWORDS, MONSTER_VEHICLE, copyAbilities, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type RerollKind, type RollModifiers, type WeaponAbilities, type WeaponProfile } from '../types';
 import { convolve, diceDistribution, parseDice, repeatDice, rollDice, rollDiceSum, tryParseDice, type DiceExpr } from './dice';
 import type { Rng } from './rng';
 
@@ -167,7 +167,8 @@ function criticalThresholds(modifiers: RollModifiers): { hit: number; wound: num
  */
 export function antiCriticalWound(abilities: Pick<WeaponAbilities, 'anti'>, keywords: readonly DefenderKeyword[]): number | null {
   let best: number | null = null;
-  for (const keyword of keywords) {
+  for (const keyword of ANTI_KEYWORDS) {
+    if (!keywords.includes(keyword)) continue;
     const y = abilities.anti[keyword];
     if (y !== undefined && (best === null || y < best)) best = y;
   }
