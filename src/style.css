@@ -618,6 +618,82 @@ select[aria-invalid='true'] {
   flex: 0 0 80px;
 }
 
+/* Detachments: a dropdown-style button with a popover of checkboxes, positioned like the ⋯ menus. */
+.detachment-host {
+  position: relative;
+}
+
+.detachment-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.detachment-button[aria-expanded='true'] {
+  border-color: var(--axis);
+}
+
+.detachment-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detachment-caret {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.menu.detachment-menu {
+  left: 0;
+  right: auto;
+  min-width: 100%;
+  max-width: min(320px, calc(100vw - 32px));
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.field .detachment-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.detachment-option:hover,
+.detachment-option:focus-within {
+  background: var(--surface-2);
+}
+
+.detachment-option input.share-check {
+  margin: 0;
+}
+
+/* The heading above the rules in the detachment modal. */
+.detachment-rules-title {
+  margin: 8px 0 0;
+  font-size: 0.95rem;
+}
+
 .attacker-models-hint.is-error {
   color: var(--danger);
 }
@@ -1633,6 +1709,15 @@ dialog.drawer[open]::backdrop {
 
 .drawer-panel[hidden] {
   display: none;
+}
+
+.drawer-foot {
+  flex: none;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  text-align: right;
 }
 
 .modal-inner {

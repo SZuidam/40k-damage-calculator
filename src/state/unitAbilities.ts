@@ -14,6 +14,7 @@ import {
   type AbilityEffectKind,
   type Army,
   type AttackConditions,
+  type Detachment,
   type DamageRerollThresholds,
   type DefenderKeyword,
   type MortalWoundSource,
@@ -27,16 +28,16 @@ import { abilitiesSummary, normaliseDice, sameAbilities } from './abilities';
 import { uid } from './ids';
 
 /**
- * Where an ability that applies to the attack comes from: the attacking unit, its leader or its
- * army, or (defensive effects) the defending unit or its army.
+ * Where an ability that applies to the attack comes from: the attacking unit, its leader, its
+ * army or a ticked detachment, or (defensive effects) the defending unit, its army or detachment.
  */
-export type AbilityOrigin = 'unit' | 'leader' | 'army' | 'defender' | 'defenderArmy';
+export type AbilityOrigin = 'unit' | 'leader' | 'army' | 'detachment' | 'defender' | 'defenderArmy' | 'defenderDetachment';
 
-/** An ability that can apply to the attack, with the unit or army it comes from (for the UI). */
+/** An ability that can apply to the attack, with the unit, army or detachment it comes from (for the UI). */
 export interface SourcedAbility {
   ability: UnitAbility;
   origin: AbilityOrigin;
-  /** The name of the unit, leader or army that has it. */
+  /** The name of the unit, leader, army or detachment that has it. */
   from: string;
 }
 
@@ -138,28 +139,37 @@ export function sameAbilityList(a: readonly UnitAbility[], b: readonly UnitAbili
 
 /**
  * Every ability that can apply to `attacker`'s attacks: its own abilities for itself, the
- * leader's abilities for the unit it leads, and the rules of the attacker's army. Abilities with
- * only defensive effects are left out: they do nothing while the unit attacks.
+ * leader's abilities for the unit it leads, the rules of the attacker's army and those of its
+ * ticked `detachments` (in order). Abilities with only defensive effects are left out: they do
+ * nothing while the unit attacks.
  */
-export function abilitiesFor(attacker: Unit, leader: Unit | null | undefined, army: Army | null | undefined): SourcedAbility[] {
+export function abilitiesFor(attacker: Unit, leader: Unit | null | undefined, army: Army | null | undefined, detachments: readonly Detachment[] = []): SourcedAbility[] {
   return [
     ...attacker.abilities.filter((a) => a.appliesTo === 'unit').map((ability) => ({ ability, origin: 'unit' as const, from: attacker.name })),
     ...(leader ? leader.abilities.filter((a) => a.appliesTo === 'ledUnit').map((ability) => ({ ability, origin: 'leader' as const, from: leader.name })) : []),
     ...(army ? army.abilities.map((ability) => ({ ability, origin: 'army' as const, from: army.name })) : []),
+    ...detachments.flatMap((d) => d.abilities.map((ability) => ({ ability, origin: 'detachment' as const, from: d.name }))),
   ].filter((a) => !isDefensiveOnly(a.ability));
 }
 
 /**
  * Every ability that can apply to attacks against `defender`: its own abilities for itself and
- * the rules of its army that have a defensive effect. (The defender has no leader on the main
- * page, so abilities for the unit a leader leads never count here.) Check them per weapon with
- * a context whose keywords are the attacking unit's: for a defending unit, "Target" is the attacker.
+ * the rules of its army and its ticked `detachments` that have a defensive effect. (The defender
+ * has no leader on the main page, so abilities for the unit a leader leads never count here.)
+ * Check them per weapon with a context whose keywords are the attacking unit's: for a defending
+ * unit, "Target" is the attacker.
  */
-export function defensiveAbilitiesFor(defender: Unit, army: Army | null | undefined): SourcedAbility[] {
+export function defensiveAbilitiesFor(defender: Unit, army: Army | null | undefined, detachments: readonly Detachment[] = []): SourcedAbility[] {
   return [
     ...defender.abilities.filter((a) => a.appliesTo === 'unit').map((ability) => ({ ability, origin: 'defender' as const, from: defender.name })),
     ...(army ? army.abilities.map((ability) => ({ ability, origin: 'defenderArmy' as const, from: army.name })) : []),
+    ...detachments.flatMap((d) => d.abilities.map((ability) => ({ ability, origin: 'defenderDetachment' as const, from: d.name }))),
   ].filter((a) => hasDefensiveEffect(a.ability));
+}
+
+/** Every ability the user defined: army rules, detachment rules and unit abilities (e.g. for pruneToggles). */
+export function allAbilities(armies: readonly Army[], units: readonly Unit[]): UnitAbility[] {
+  return [...armies.flatMap((a) => [...a.abilities, ...a.detachments.flatMap((d) => d.abilities)]), ...units.flatMap((u) => u.abilities)];
 }
 
 /** Whether `unit` can lead: it has at least one ability for the unit it leads. */

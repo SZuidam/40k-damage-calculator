@@ -1,4 +1,4 @@
-import type { Army, StoredWeapon, Unit } from '../types';
+import type { Army, Detachment, StoredWeapon, Unit } from '../types';
 import { copyAbility, sameAbilityList } from './unitAbilities';
 import { uid } from './ids';
 import { byName, pickStats, sameCombatStats, sameDefender, statLine } from './presets';
@@ -99,4 +99,59 @@ export function deleteArmy(armies: Army[], units: Unit[], id: string): number {
     }
   }
   return moved;
+}
+
+// ---------- armies and detachments ----------
+
+/** A new, empty army (the Armies tab's starting draft). */
+export function newArmy(): Army {
+  return { id: uid('army'), name: '', abilities: [], detachments: [] };
+}
+
+/** A new, empty detachment (the detachment modal's starting draft). */
+export function newDetachment(): Detachment {
+  return { id: uid('detachment'), name: '', abilities: [] };
+}
+
+/** A copy that shares no arrays or objects with `d`. */
+export function copyDetachment(d: Detachment): Detachment {
+  return { id: d.id, name: d.name, abilities: d.abilities.map(copyAbility) };
+}
+
+/** A copy that shares no arrays or objects with `a` (rules, detachments and their rules). */
+export function copyArmy(a: Army): Army {
+  return { id: a.id, name: a.name, abilities: a.abilities.map(copyAbility), detachments: a.detachments.map(copyDetachment) };
+}
+
+/** Whether two detachments are identical: id, name and every rule (in order). */
+export function sameDetachment(a: Detachment, b: Detachment): boolean {
+  return a.id === b.id && a.name === b.name && sameAbilityList(a.abilities, b.abilities);
+}
+
+/** Whether two armies are identical: name, army rules and detachments (in order). */
+export function sameArmy(a: Army, b: Army): boolean {
+  return (
+    a.name === b.name &&
+    sameAbilityList(a.abilities, b.abilities) &&
+    a.detachments.length === b.detachments.length &&
+    a.detachments.every((d, i) => sameDetachment(d, b.detachments[i]))
+  );
+}
+
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "2 army rules · 3 detachments · 5 units"; "No rules · no units" for an empty army. */
+export function armySummary(army: Army, units: readonly Unit[]): string {
+  const parts: string[] = [];
+  if (army.abilities.length > 0) parts.push(count(army.abilities.length, 'army rule'));
+  if (army.detachments.length > 0) parts.push(count(army.detachments.length, 'detachment'));
+  if (parts.length === 0) parts.push('No rules');
+  const n = unitsInArmy(units, army.id);
+  parts.push(n === 0 ? 'no units' : count(n, 'unit'));
+  return parts.join(' · ');
+}
+
+/** "2 rules" / "1 rule" / "No rules": the detail of a detachment in the army editor. */
+export function detachmentSummary(d: Detachment): string {
+  return d.abilities.length === 0 ? 'No rules' : count(d.abilities.length, 'rule');
 }

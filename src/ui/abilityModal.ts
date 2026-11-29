@@ -6,10 +6,18 @@ import { renderMarkup } from './markup';
 import { MAX_DESCRIPTION, MAX_EFFECTS, MAX_WEAPON_NAME, hasErrors, validateAbility } from './validation';
 import { weaponAbilityEditor } from './weaponAbilityEditor';
 
+/** Whose abilities: a unit's, an army's (army rules) or a detachment's (detachment rules). */
+export type AbilityScope = 'unit' | 'army' | 'detachment';
+
+/** "ability", "army rule" or "detachment rule". */
+export function abilityNoun(scope: AbilityScope): string {
+  return scope === 'army' ? 'army rule' : scope === 'detachment' ? 'detachment rule' : 'ability';
+}
+
 export interface AbilityModalOptions {
-  /** 'unit' asks whom the ability helps (the unit or the unit it leads); army rules always help the unit. */
-  scope: 'unit' | 'army';
-  /** Names the ability may not have (the other abilities of the same unit or army). */
+  /** 'unit' asks whom the ability helps (the unit or the unit it leads); army and detachment rules always help the unit. */
+  scope: AbilityScope;
+  /** Names the ability may not have (the other abilities of the same unit, army or detachment). */
   takenNames: readonly string[];
 }
 
@@ -61,17 +69,17 @@ function segmented<T extends string>(name: string, legend: string, choices: { va
 }
 
 /**
- * Create (no `initial`) or edit a unit ability or army rule in a modal: its name, an optional
+ * Create (no `initial`) or edit a unit ability, army rule or detachment rule in a modal: its name, an optional
  * description (with markup and a live preview), whom it helps (units only), when it applies
  * (switched on by hand, built-in conditions, weapon type, target keyword) and its effects. Resolves the saved ability, or null when cancelled.
  */
 export function openAbilityModal(initial: UnitAbility | undefined, options: AbilityModalOptions): Promise<UnitAbility | null> {
   const draft = initial ? copyAbility(initial) : newAbility();
-  if (options.scope === 'army') draft.appliesTo = 'unit';
+  if (options.scope !== 'unit') draft.appliesTo = 'unit';
   modalCounter += 1;
   const id = (name: string) => `ability-modal-${modalCounter}-${name}`;
   let nameInput: HTMLInputElement | undefined;
-  const noun = options.scope === 'army' ? 'army rule' : 'ability';
+  const noun = abilityNoun(options.scope);
 
   return openModal<UnitAbility | null>({
     title: initial ? `Edit ${noun}` : `New ${noun}`,

@@ -1,4 +1,4 @@
-import { noModifiers, type Army, type AttackConditions, type AttackerSelection, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type DefenderSelection, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
+import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type DefenderSelection, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
 import { byName, pickStats } from './presets';
 import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext } from './unitAbilities';
 
@@ -60,6 +60,19 @@ function validArmy(armyId: string | null, armies: readonly Army[], units: readon
   return armyChoices(armies, units).some((c) => c.id === armyId) ? armyId : defaultArmyId(armies, units);
 }
 
+/** The detachments of `army` whose ids are in `ids`, in the army's order (none without an army). */
+export function selectedDetachments(army: Army | null | undefined, ids: readonly string[]): Detachment[] {
+  return army ? army.detachments.filter((d) => ids.includes(d.id)) : [];
+}
+
+/** `ids` kept to the detachments of army `armyId`, de-duplicated, in the army's order. */
+function validDetachments(ids: readonly string[], armyId: string | null, armies: readonly Army[]): string[] {
+  return selectedDetachments(
+    armies.find((a) => a.id === armyId),
+    ids,
+  ).map((d) => d.id);
+}
+
 /**
  * The units that can lead `unit` on the main page: the other units of its army (or of "No army")
  * with at least one ability for the unit they lead, by name.
@@ -73,7 +86,8 @@ export function leaderChoices(unit: Unit, armies: readonly Army[], units: readon
  * Bring the attacker in line with the armies and units, in place (after loading, or after the
  * Units tab changed something): a deleted unit is unpicked, the army follows the picked unit,
  * the loadout follows the unit's weapons (syncLoadout), and a leader that is gone, in another
- * army or can no longer lead is dropped.
+ * army or can no longer lead is dropped. Ticked detachments that the (reconciled) army doesn't
+ * have are dropped too.
  */
 export function reconcileAttacker(sel: AttackerSelection, armies: readonly Army[], units: readonly Unit[]): void {
   const unit = units.find((u) => u.id === sel.unitId);
@@ -87,6 +101,7 @@ export function reconcileAttacker(sel: AttackerSelection, armies: readonly Army[
     sel.rows = [];
     sel.armyId = validArmy(sel.armyId, armies, units);
   }
+  sel.detachmentIds = validDetachments(sel.detachmentIds, sel.armyId, armies);
 }
 
 /** As reconcileAttacker, for the defender (which has no loadout). */
@@ -98,6 +113,7 @@ export function reconcileDefender(sel: DefenderSelection, armies: readonly Army[
     sel.unitId = null;
     sel.armyId = validArmy(sel.armyId, armies, units);
   }
+  sel.detachmentIds = validDetachments(sel.detachmentIds, sel.armyId, armies);
 }
 
 /** The carried rows with their weapons, in firing order. Rows whose weapon is missing are skipped. */

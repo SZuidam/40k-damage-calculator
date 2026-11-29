@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SourcedAbility } from '../state/unitAbilities';
 import { noConditions, type AbilityCondition, type WeaponType } from '../types';
-import { abilityStatus } from './abilitiesLine';
+import { abilityStatus, originText } from './abilitiesLine';
 
 const sourced = (when: Partial<AbilityCondition>): SourcedAbility => ({
   ability: { id: 'a', name: 'A', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, ...when }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] },
@@ -50,5 +50,13 @@ describe('abilityStatus', () => {
     hammer.ability.effects = [{ kind: 'mortalWounds', on: 4, perSuccess: '1' }];
     expect(abilityStatus(hammer, [], ctx).reason).toBe('Needs: Charged');
     expect(abilityStatus(hammer, ['ranged'], { ...ctx, conditions: { halfRange: false, charged: true } })).toEqual({ active: true, reason: '' });
+  });
+});
+
+describe('originText', () => {
+  it('names where an ability comes from, detachments included', () => {
+    expect(originText({ origin: 'army', from: 'Space Marines' })).toBe('Army rule of Space Marines');
+    expect(originText({ origin: 'detachment', from: 'Gladius' })).toBe('Detachment rule of Gladius');
+    expect(originText({ origin: 'defenderDetachment', from: 'Firestorm' })).toBe('Detachment rule of the defender’s detachment, Firestorm');
   });
 });

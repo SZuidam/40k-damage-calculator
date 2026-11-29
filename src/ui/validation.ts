@@ -1,6 +1,6 @@
 import { maxValue, tryParseDice } from '../engine/dice';
 import { activeAbilities, parseAntiValue } from '../state/abilities';
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, type AbilityEffect, type DefenderProfile, type Unit, type UnitAbility, type WeaponAbilities, type WeaponStats } from '../types';
+import { DEFENDER_KEYWORDS, KEYWORD_NAMES, type AbilityEffect, type Army, type DefenderProfile, type Detachment,type Unit, type UnitAbility, type WeaponAbilities, type WeaponStats } from '../types';
 
 export type FieldErrors<T> = Partial<Record<keyof T, string>>;
 
@@ -225,6 +225,49 @@ export function validateAbilities(abilities: readonly UnitAbility[]): string | u
     seen.add(key);
   }
   return undefined;
+}
+
+/** A required name of at most MAX_WEAPON_NAME characters, not in `takenNames` (case-insensitive); `taken` is the message for that. */
+function nameError(value: string, takenNames: readonly string[], taken: string): string | undefined {
+  const name = value.trim();
+  const key = name.toLowerCase();
+  if (name === '') return 'Name is required';
+  if (name.length > MAX_WEAPON_NAME) return `Name must be at most ${MAX_WEAPON_NAME} characters`;
+  return takenNames.some((n) => n.trim().toLowerCase() === key) ? taken : undefined;
+}
+
+/** The problem with a detachment's name: required, at most 40 characters, not one of `takenNames` (the army's other detachments). */
+export function detachmentNameError(name: string, takenNames: readonly string[] = []): string | undefined {
+  return nameError(name, takenNames, 'Another detachment of this army already has this name');
+}
+
+/** The first problem with a detachment: its name (detachmentNameError), then its rules (validateAbilities). */
+export function detachmentError(d: Detachment, takenNames: readonly string[] = []): string | undefined {
+  return detachmentNameError(d.name, takenNames) ?? validateAbilities(d.abilities);
+}
+
+/**
+ * An army: name (required, at most 40 characters, not in `takenNames`: the names of the other
+ * armies), its army rules (validateAbilities) and its detachments (each named, unique within the
+ * army and with valid rules; the first problem, prefixed with the detachment's name).
+ */
+export function validateArmy(army: Army, takenNames: readonly string[] = []): FieldErrors<Army> {
+  let detachments: string | undefined;
+  const seen: string[] = [];
+  for (const d of army.detachments) {
+    const problem = detachmentError(d, seen);
+    if (problem) {
+      detachments = `Detachment ${d.name.trim() || 'without a name'}: ${problem}`;
+      break;
+    }
+    seen.push(d.name);
+  }
+  const rules = validateAbilities(army.abilities);
+  return prune<Army>({
+    name: nameError(army.name, takenNames, 'Another army already has this name'),
+    abilities: rules ? `Army rules: ${rules}` : undefined,
+    detachments,
+  });
 }
 
 /** The first problem with a unit's weapons: an invalid profile, or two weapons with the same name. */

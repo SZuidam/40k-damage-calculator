@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { noAbilities, type AbilityEffect, type Unit, type UnitAbility, type WeaponStats } from '../types';
-import { abilityValueError, antiValueError, validateAbilities, validateAbility, validateAttackerModels, validateLoadoutRow, validateUnit, validateWeaponStats } from './validation';
+import { noAbilities, type AbilityEffect, type Army, type Unit, type UnitAbility, type WeaponStats } from '../types';
+import { abilityValueError, antiValueError, detachmentError, validateAbilities, validateAbility, validateArmy, validateAttackerModels, validateLoadoutRow, validateUnit, validateWeaponStats } from './validation';
 
 const stats: WeaponStats = { name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() };
 
@@ -208,5 +208,50 @@ describe('validateAttackerModels', () => {
     expect(validateAttackerModels(41)).toMatch(/between 1 and 40/);
     expect(validateAttackerModels(2.5)).toMatch(/whole number/);
     expect(validateAttackerModels(Number.NaN)).toMatch(/whole number/);
+  });
+});
+
+describe('validateArmy', () => {
+  const rule = (name: string, effects: AbilityEffect[] = [{ kind: 'roll', roll: 'hit', amount: 1 }]): UnitAbility => ({
+    id: `a-${name}`,
+    name,
+    description: '',
+    appliesTo: 'unit',
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null },
+    effects,
+  });
+  const army = (overrides: Partial<Army> = {}): Army => ({
+    id: 'sm',
+    name: 'Space Marines',
+    abilities: [rule('Oath')],
+    detachments: [
+      { id: 'd1', name: 'Gladius', abilities: [rule('Doctrines')] },
+      { id: 'd2', name: 'Firestorm', abilities: [] },
+    ],
+    ...overrides,
+  });
+
+  it('accepts a named army with valid rules and detachments', () => {
+    expect(validateArmy(army(), ['Chaos Daemons'])).toEqual({});
+  });
+
+  it('needs a name of at most 40 characters that no other army has', () => {
+    expect(validateArmy(army({ name: '  ' })).name).toBe('Name is required');
+    expect(validateArmy(army({ name: 'x'.repeat(41) })).name).toMatch(/at most 40/);
+    expect(validateArmy(army({ name: ' space marines ' }), ['Space Marines']).name).toBe('Another army already has this name');
+  });
+
+  it('flags invalid army rules', () => {
+    expect(validateArmy(army({ abilities: [rule('Oath', [])] })).abilities).toMatch(/^Army rules: Oath: Add at least one effect/);
+  });
+
+  it('needs named detachments, unique within the army, with valid rules', () => {
+    const one = (name: string, abilities: UnitAbility[] = []) => ({ id: name, name, abilities });
+    expect(validateArmy(army({ detachments: [one('')] })).detachments).toBe('Detachment without a name: Name is required');
+    expect(validateArmy(army({ detachments: [one('Gladius'), one('gladius ')] })).detachments).toBe('Detachment gladius: Another detachment of this army already has this name');
+    expect(validateArmy(army({ detachments: [one('Gladius', [rule('Doctrines', [])])] })).detachments).toMatch(/^Detachment Gladius: Doctrines: Add at least one effect/);
+    expect(validateArmy(army({ detachments: [one('Gladius', [rule('A'), rule('a')])] })).detachments).toMatch(/Two abilities are named/);
+    // The same detachment name in another army is fine.
+    expect(detachmentError(one('Gladius'), ['Firestorm'])).toBeUndefined();
   });
 });

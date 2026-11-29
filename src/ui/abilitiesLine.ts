@@ -50,9 +50,16 @@ const ORIGIN_TEXT: Record<AbilityOrigin, (from: string) => string> = {
   unit: (from) => `Ability of ${from}`,
   leader: (from) => `From the leader, ${from}`,
   army: (from) => `Army rule of ${from}`,
+  detachment: (from) => `Detachment rule of ${from}`,
   defender: (from) => `Ability of the defender, ${from}`,
   defenderArmy: (from) => `Army rule of the defender’s army, ${from}`,
+  defenderDetachment: (from) => `Detachment rule of the defender’s detachment, ${from}`,
 };
+
+/** "Army rule of Space Marines", "Detachment rule of Gladius": where an ability of the attack comes from. */
+export function originText(sourced: Pick<SourcedAbility, 'origin' | 'from'>): string {
+  return ORIGIN_TEXT[sourced.origin](sourced.from);
+}
 
 export interface AbilitiesLineOptions {
   /** The ids of the abilities switched on by hand, mutated in place. */
@@ -72,8 +79,8 @@ export interface AbilitiesLine {
 }
 
 /**
- * The "Abilities" line under the attack conditions: one chip per unit, leader and army ability
- * of the attack. A chip is outlined while the ability applies and muted with what it still
+ * The "Abilities" line under the attack conditions: one chip per unit, leader, army and
+ * detachment ability of the attack. A chip is outlined while the ability applies and muted with what it still
  * needs ("Needs: Charged") while it doesn't. An ability that is switched on by hand is a toggle
  * pill with its name instead, like the conditions; switched on, it is filled while it applies
  * and dashed with what else it needs while it doesn't. Hidden when there are none.
@@ -125,7 +132,7 @@ export function renderAbilitiesLine(container: HTMLElement, options: AbilitiesLi
           const { active, reason } = abilityStatus(sourced, carriedTypes, ctx, defense);
           const { description, when } = sourced.ability;
           const title = [
-            `${ORIGIN_TEXT[sourced.origin](sourced.from)}: ${abilitySummary(sourced.ability)}`,
+            `${originText(sourced)}: ${abilitySummary(sourced.ability)}`,
             description ? markupToText(description) : '',
             active ? 'Active.' : `${reason}.`,
           ]

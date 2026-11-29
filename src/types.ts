@@ -152,6 +152,8 @@ export interface AttackerSelection {
   models: number;
   /** One row per weapon of the unit, in firing order (empty without a unit). */
   rows: LoadoutRow[];
+  /** The ticked detachments of the army `armyId`, in the army's order; their rules apply too. */
+  detachmentIds: string[];
 }
 
 /** The defender on the main page: an army and unit picked from the user's units, and its size. */
@@ -160,6 +162,8 @@ export interface DefenderSelection {
   armyId: string | null;
   unitId: string | null;
   models: number;
+  /** The ticked detachments of the army `armyId`, in the army's order; their defensive rules apply too. */
+  detachmentIds: string[];
 }
 
 /** How a roll is re-rolled: not at all, only an unmodified 1, or any failed roll. */
@@ -332,12 +336,25 @@ export interface UnitAbility {
   effects: AbilityEffect[];
 }
 
+/**
+ * A detachment of an army: its own rules, which apply on top of the army rules to every unit of
+ * the army while the detachment is ticked on the main page. `appliesTo` of its rules is ignored.
+ */
+export interface Detachment {
+  id: string;
+  name: string;
+  /** Detachment rules (names unique within the detachment). */
+  abilities: UnitAbility[];
+}
+
 /** An army the user defined (any 40k army, the name is free text). Units can belong to one. */
 export interface Army {
   id: string;
   name: string;
   /** Army rules: abilities every unit of the army has when it attacks (or, for defensive effects, defends). */
   abilities: UnitAbility[];
+  /** The army's detachments (names unique within the army); a list can field several at once. */
+  detachments: Detachment[];
 }
 
 /** The defensive stat line of a unit: a DefenderProfile without the model count. */

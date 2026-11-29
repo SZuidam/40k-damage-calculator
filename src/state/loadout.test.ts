@@ -12,6 +12,7 @@ import {
   reconcileDefender,
   reorderCarried,
   resolveLoadout,
+  selectedDetachments,
   syncLoadout,
   unitsOfArmy,
 } from './loadout';
@@ -33,8 +34,8 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
 });
 
 const armies = (): Army[] => [
-  { id: 'sm', name: 'Space Marines', abilities: [] },
-  { id: 'cd', name: 'Chaos Daemons', abilities: [] },
+  { id: 'sm', name: 'Space Marines', abilities: [], detachments: [] },
+  { id: 'cd', name: 'Chaos Daemons', abilities: [], detachments: [] },
 ];
 
 const row = (weaponId: string, carried: boolean, count: number): LoadoutRow => ({ weaponId, carried, count });
@@ -90,27 +91,70 @@ describe('armies in the dropdown', () => {
 
 describe('reconcile', () => {
   it('syncs the attacker’s loadout and moves its army to the unit’s army', () => {
-    const sel: AttackerSelection = { armyId: 'cd', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-gone', true, 1)] };
+    const sel: AttackerSelection = { armyId: 'cd', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-gone', true, 1)], detachmentIds: [] };
     reconcileAttacker(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-bolt', false, 5), row('w-ccw', false, 5)] });
+    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-bolt', false, 5), row('w-ccw', false, 5)], detachmentIds: [] });
   });
 
   it('unpicks a deleted unit and keeps the army dropdown on an existing choice', () => {
-    const sel: AttackerSelection = { armyId: 'gone', unitId: 'gone', leaderId: null, models: 5, rows: [row('w-bolt', true, 5)] };
+    const sel: AttackerSelection = { armyId: 'gone', unitId: 'gone', leaderId: null, models: 5, rows: [row('w-bolt', true, 5)], detachmentIds: [] };
     reconcileAttacker(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [] });
+    expect(sel).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] });
 
-    const kept: AttackerSelection = { armyId: 'cd', unitId: null, leaderId: null, models: 5, rows: [] };
+    const kept: AttackerSelection = { armyId: 'cd', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] };
     reconcileAttacker(kept, armies(), [unit()]);
     expect(kept.armyId).toBe('cd');
   });
 
   it('does the same for the defender and keeps its model count', () => {
-    const sel: DefenderSelection = { armyId: null, unitId: 'u1', models: 10 };
+    const sel: DefenderSelection = { armyId: null, unitId: 'u1', models: 10, detachmentIds: [] };
     reconcileDefender(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', models: 10 });
+    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', models: 10, detachmentIds: [] });
     reconcileDefender(sel, armies(), []);
-    expect(sel).toEqual({ armyId: 'sm', unitId: null, models: 10 });
+    expect(sel).toEqual({ armyId: 'sm', unitId: null, models: 10, detachmentIds: [] });
+  });
+});
+
+describe('detachments', () => {
+  const withDetachments = (): Army[] => {
+    const list = armies();
+    list[0].detachments = [
+      { id: 'gladius', name: 'Gladius', abilities: [] },
+      { id: 'firestorm', name: 'Firestorm', abilities: [] },
+    ];
+    list[1].detachments = [{ id: 'host', name: 'Daemonic Incursion', abilities: [] }];
+    return list;
+  };
+
+  it('picks the ticked detachments of an army in the army’s order', () => {
+    const [sm] = withDetachments();
+    expect(selectedDetachments(sm, ['firestorm', 'gladius', 'gone']).map((d) => d.id)).toEqual(['gladius', 'firestorm']);
+    expect(selectedDetachments(undefined, ['gladius'])).toEqual([]);
+  });
+
+  it('keeps only detachments of the side’s army, de-duplicated and in the army’s order', () => {
+    const sel: AttackerSelection = { armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [], detachmentIds: ['firestorm', 'host', 'gladius', 'firestorm', 'gone'] };
+    reconcileAttacker(sel, withDetachments(), [unit()]);
+    expect(sel.detachmentIds).toEqual(['gladius', 'firestorm']);
+  });
+
+  it('drops a deleted detachment, and all of them when the unit moved to another army', () => {
+    const list = withDetachments();
+    list[0].detachments.splice(0, 1);
+    const sel: AttackerSelection = { armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [], detachmentIds: ['gladius', 'firestorm'] };
+    reconcileAttacker(sel, list, [unit()]);
+    expect(sel.detachmentIds).toEqual(['firestorm']);
+    reconcileAttacker(sel, list, [unit({ armyId: 'cd' })]);
+    expect(sel).toMatchObject({ armyId: 'cd', detachmentIds: [] });
+  });
+
+  it('does the same for the defender, and drops them when its army is deleted', () => {
+    const list = withDetachments();
+    const sel: DefenderSelection = { armyId: 'sm', unitId: null, models: 5, detachmentIds: ['host', 'firestorm'] };
+    reconcileDefender(sel, list, [unit()]);
+    expect(sel.detachmentIds).toEqual(['firestorm']);
+    reconcileDefender(sel, list.slice(1), [unit({ armyId: null })]);
+    expect(sel).toMatchObject({ armyId: null, detachmentIds: [] });
   });
 });
 

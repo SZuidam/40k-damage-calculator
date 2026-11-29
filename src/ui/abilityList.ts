@@ -1,6 +1,6 @@
 import { abilitySummary } from '../state/unitAbilities';
 import type { UnitAbility } from '../types';
-import { openAbilityModal } from './abilityModal';
+import { abilityNoun, openAbilityModal, type AbilityScope } from './abilityModal';
 import { h } from './dom';
 import { renderMarkup } from './markup';
 import { confirmDialog } from './modal';
@@ -8,8 +8,8 @@ import { confirmDialog } from './modal';
 export interface AbilityListOptions {
   /** Mutated in place. */
   abilities: UnitAbility[];
-  /** 'unit' for a unit's abilities, 'army' for army rules. */
-  scope: 'unit' | 'army';
+  /** 'unit' for a unit's abilities, 'army' for army rules, 'detachment' for detachment rules. */
+  scope: AbilityScope;
   /** Accessible name of the list, e.g. "Abilities of this unit". */
   label: string;
   /** Text of the add button. */
@@ -19,18 +19,19 @@ export interface AbilityListOptions {
 }
 
 /** "For the unit it leads · Charged · Melee: +1 A". */
-export function abilityDetail(a: UnitAbility, scope: 'unit' | 'army'): string {
+export function abilityDetail(a: UnitAbility, scope: AbilityScope): string {
   return `${scope === 'unit' && a.appliesTo === 'ledUnit' ? 'For the unit it leads · ' : ''}${abilitySummary(a)}`;
 }
 
 /**
  * A list of abilities with ✎ / ✕ per ability and a "+ New ability" button below, editing them
- * with the ability modal. Used by the unit editor (a unit's abilities) and the army rules modal.
+ * with the ability modal. Used by the unit editor (a unit's abilities), the army editor (army
+ * rules) and the detachment modal (detachment rules).
  */
 export function abilityList(options: AbilityListOptions): HTMLDivElement {
   const { abilities } = options;
   const list = h('ul', { class: 'manage-list', 'aria-label': options.label });
-  const empty = h('p', { class: 'list-empty' }, options.scope === 'army' ? 'No army rules yet.' : 'No abilities yet.');
+  const empty = h('p', { class: 'list-empty' }, options.scope === 'unit' ? 'No abilities yet.' : `No ${abilityNoun(options.scope)}s yet.`);
   const add = h('button', { type: 'button', class: 'button secondary ability-list-add' }, options.addLabel);
   const element = h('div', { class: 'ability-manager' }, list, empty, h('div', { class: 'panel-actions-group' }, add));
 
@@ -51,7 +52,7 @@ export function abilityList(options: AbilityListOptions): HTMLDivElement {
           render(`[data-id="${a.id}"][data-action="edit"]`);
         });
         remove.addEventListener('click', async () => {
-          const noun = options.scope === 'army' ? 'army rule' : 'ability';
+          const noun = abilityNoun(options.scope);
           const ok = await confirmDialog(`Delete the ${noun} "${a.name}"?`, { confirmLabel: 'Delete', danger: true, title: `Delete ${noun}` });
           if (!ok) return;
           abilities.splice(abilities.indexOf(a), 1);

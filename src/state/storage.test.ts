@@ -80,7 +80,7 @@ function v4(overrides: Record<string, unknown> = {}) {
 describe('loadState', () => {
   it('starts with the example army and unit, picked on both sides, when storage is empty', () => {
     const state = loadState(memoryStorage());
-    expect(state.armies).toEqual([{ id: expect.any(String), name: 'Space Marines', abilities: [] }]);
+    expect(state.armies).toEqual([{ id: expect.any(String), name: 'Space Marines', abilities: [], detachments: [] }]);
     expect(state.units).toHaveLength(1);
     const [unit] = state.units;
     expect(unit).toMatchObject({ name: 'Intercessor Squad', armyId: state.armies[0].id, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: ['infantry'] });
@@ -98,8 +98,9 @@ describe('loadState', () => {
         { weaponId: unit.weapons[1].id, carried: false, count: 5 },
         { weaponId: unit.weapons[2].id, carried: false, count: 5 },
       ],
+      detachmentIds: [],
     });
-    expect(state.defender).toEqual({ armyId: unit.armyId, unitId: unit.id, models: 5 });
+    expect(state.defender).toEqual({ armyId: unit.armyId, unitId: unit.id, models: 5, detachmentIds: [] });
     expect(state.conditions).toEqual(noConditions());
     expect(state.iterations).toBe(10_000);
   });
@@ -124,14 +125,14 @@ describe('loadState', () => {
     const state = load(v5({ armies: [], units: [] }));
     expect(state.armies).toEqual([]);
     expect(state.units).toEqual([]);
-    expect(state.attacker).toEqual({ armyId: null, unitId: null, leaderId: null, models: 5, rows: [] });
-    expect(state.defender).toEqual({ armyId: null, unitId: null, models: 10 });
+    expect(state.attacker).toEqual({ armyId: null, unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] });
+    expect(state.defender).toEqual({ armyId: null, unitId: null, models: 10, detachmentIds: [] });
   });
 
   it('round trips armies and units with their own weapons', () => {
     const storage = memoryStorage();
     const state = load(v5());
-    state.armies.push({ id: 'cd', name: 'Chaos Daemons', abilities: [] });
+    state.armies.push({ id: 'cd', name: 'Chaos Daemons', abilities: [], detachments: [] });
     state.units.push({ ...intercessors(), id: 'u2', name: 'Test dummy', armyId: null, toughness: 10, save: 2, invuln: 4, wounds: 12, keywords: ['vehicle', 'fly'], weapons: [{ ...bolt(), strength: 5 }] });
     saveState(state, storage);
     expect(loadState(storage)).toEqual(state);
@@ -156,7 +157,7 @@ describe('loadState', () => {
       ],
     });
     const state = load(saved);
-    expect(state.armies).toEqual([{ id: 'sm', name: 'Space Marines', abilities: [] }]);
+    expect(state.armies).toEqual([{ id: 'sm', name: 'Space Marines', abilities: [], detachments: [] }]);
     expect(state.units).toHaveLength(2);
     const [first, second] = state.units;
     expect(first.id).toMatch(/^unit-/);
@@ -218,8 +219,8 @@ describe('attacker and defender on load', () => {
 
   it('unpicks a unit that is gone and keeps the army dropdown on an existing choice', () => {
     const state = load(v5({ attacker: { armyId: 'sm', unitId: 'gone', leaderId: null, rows: [{ weaponId: 'w-bolt', carried: true, count: 5 }] }, defender: { armyId: 'gone', unitId: 'gone', models: 'x' } }));
-    expect(state.attacker).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [] });
-    expect(state.defender).toEqual({ armyId: 'sm', unitId: null, models: 5 });
+    expect(state.attacker).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] });
+    expect(state.defender).toEqual({ armyId: 'sm', unitId: null, models: 5, detachmentIds: [] });
   });
 
   it('moves the army dropdown to the picked unit’s army', () => {
@@ -240,8 +241,8 @@ describe('attacker and defender on load', () => {
   it('starts without a selection when nothing was saved for it', () => {
     const { attacker: _a, defender: _d, ...rest } = v5();
     const state = load(rest);
-    expect(state.attacker).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [] });
-    expect(state.defender).toEqual({ armyId: 'sm', unitId: null, models: 5 });
+    expect(state.attacker).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] });
+    expect(state.defender).toEqual({ armyId: 'sm', unitId: null, models: 5, detachmentIds: [] });
   });
 });
 
@@ -250,13 +251,13 @@ describe('v4 → v5', () => {
     const storage = memoryStorage({ [V4_STORAGE_KEY]: JSON.stringify(v4()) });
     const state = loadState(storage);
     expect(Object.keys(state).sort()).toEqual(['armies', 'attacker', 'conditions', 'damageRerolls', 'defender', 'iterations', 'toggles', 'units']);
-    expect(state.armies).toEqual(v4().armies);
+    expect(state.armies).toEqual(v4().armies.map((a) => ({ ...a, detachments: [] })));
     expect(state.units).toEqual([intercessors()]);
     expect(state.conditions).toEqual({ halfRange: false, charged: true });
     expect(state.iterations).toBe(20_000);
     // No unit is picked yet; the army dropdowns start on the first army (by name) that has units.
-    expect(state.attacker).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [] });
-    expect(state.defender).toEqual({ armyId: 'sm', unitId: null, models: 5 });
+    expect(state.attacker).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] });
+    expect(state.defender).toEqual({ armyId: 'sm', unitId: null, models: 5, detachmentIds: [] });
   });
 
   it('starts the army dropdowns on the first army with units, also when some units have no army', () => {
@@ -498,5 +499,53 @@ describe('mortal wounds and attacker models', () => {
     expect(load(v5()).attacker.models).toBe(DEFAULT_UNIT_MODELS);
     expect(load(v5({ attacker: { ...v5().attacker, models: 'ten' } })).attacker.models).toBe(DEFAULT_UNIT_MODELS);
     expect(load(v5({ attacker: { ...v5().attacker, models: 99 } })).attacker.models).toBe(99);
+  });
+});
+
+describe('detachments', () => {
+  const rule = { id: 'a-gladius', name: 'Gladius strike', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'roll', roll: 'hit', amount: 1 }] };
+  const armies = () => [
+    {
+      id: 'sm',
+      name: 'Space Marines',
+      abilities: [],
+      detachments: [
+        { id: 'gladius', name: 'Gladius', abilities: [rule] },
+        { id: 'firestorm', name: 'Firestorm', abilities: [] },
+      ],
+    },
+  ];
+
+  it('round trips detachments and the ticked ones on both sides', () => {
+    const storage = memoryStorage();
+    const state = load(v5({ armies: armies() }));
+    state.attacker.detachmentIds = ['gladius', 'firestorm'];
+    state.defender.detachmentIds = ['firestorm'];
+    saveState(state, storage);
+    const loaded = loadState(storage);
+    expect(loaded).toEqual(state);
+    expect(loaded.armies[0].detachments.map((d) => d.name)).toEqual(['Gladius', 'Firestorm']);
+    expect(loaded.armies[0].detachments[0].abilities[0]).toMatchObject({ id: 'a-gladius', name: 'Gladius strike' });
+  });
+
+  it('reads saves from before detachments with none', () => {
+    const state = load(v5());
+    expect(state.armies[0].detachments).toEqual([]);
+    expect(state.attacker.detachmentIds).toEqual([]);
+    expect(state.defender.detachmentIds).toEqual([]);
+  });
+
+  it('repairs detachments: malformed ones dropped, missing ids added, unknown or foreign ticks dropped', () => {
+    const saved: Record<string, unknown> = v5({
+      armies: [{ ...armies()[0], detachments: [...armies()[0].detachments, { name: 'No id' }, { id: 'x' }, 'nope'] }, { id: 'cd', name: 'Chaos Daemons', abilities: [], detachments: [{ id: 'host', name: 'Host' }] }],
+    });
+    saved.attacker = { ...(saved.attacker as object), detachmentIds: ['firestorm', 'host', 'gone', 7, 'gladius', 'gladius'] };
+    saved.defender = { models: 5, armyId: 'sm', unitId: 'u1', detachmentIds: 'gladius' };
+    const state = load(saved);
+    expect(state.armies[0].detachments.map((d) => d.name)).toEqual(['Gladius', 'Firestorm', 'No id']);
+    expect(state.armies[0].detachments[2].id).toMatch(/^detachment-/);
+    expect(state.armies[1].detachments).toEqual([{ id: 'host', name: 'Host', abilities: [] }]);
+    expect(state.attacker.detachmentIds).toEqual(['gladius', 'firestorm']);
+    expect(state.defender.detachmentIds).toEqual([]);
   });
 });

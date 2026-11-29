@@ -8,6 +8,7 @@ import {
   type AbilityCondition,
   type AbilityEffect,
   type Army,
+  type Detachment,
   type AttackConditions,
   type AttackerSelection,
   type DamageRerollThresholds,
@@ -26,7 +27,7 @@ import {
 import { uid } from './ids';
 import { DEFAULT_UNIT_MODELS, DEFAULT_WEAPON_COUNT, defaultArmyId, newLoadout, reconcileAttacker, reconcileDefender } from './loadout';
 import { pickStats } from './presets';
-import { BUILTIN_CONDITIONS, pruneToggles, sortConditions } from './unitAbilities';
+import { BUILTIN_CONDITIONS, allAbilities, pruneToggles, sortConditions } from './unitAbilities';
 
 export const STORAGE_KEY = 'damage-calculator:v5';
 /** The v4 state (sessions 13–14): weapon library, profiles and defender presets, plus armies and units. */
@@ -81,7 +82,7 @@ export function defaultState(): StoredState {
 
 /** `state` plus the example army and unit, picked on both sides with the bolt rifle carried. Only for a state without armies or units. */
 function withExample(state: StoredState): StoredState {
-  const army: Army = { id: uid('army'), name: 'Space Marines', abilities: [] };
+  const army: Army = { id: uid('army'), name: 'Space Marines', abilities: [], detachments: [] };
   const unit: Unit = {
     id: uid('unit'),
     name: 'Intercessor Squad',
@@ -100,13 +101,13 @@ function withExample(state: StoredState): StoredState {
     ...state,
     armies: [army],
     units: [unit],
-    attacker: { armyId: army.id, unitId: unit.id, leaderId: null, models: DEFAULT_UNIT_MODELS, rows },
-    defender: { armyId: army.id, unitId: unit.id, models: DEFAULT_UNIT_MODELS },
+    attacker: { armyId: army.id, unitId: unit.id, leaderId: null, models: DEFAULT_UNIT_MODELS, rows, detachmentIds: [] },
+    defender: { armyId: army.id, unitId: unit.id, models: DEFAULT_UNIT_MODELS, detachmentIds: [] },
   };
 }
 
-const noAttacker = (): AttackerSelection => ({ armyId: null, unitId: null, leaderId: null, models: DEFAULT_UNIT_MODELS, rows: [] });
-const noDefender = (): DefenderSelection => ({ armyId: null, unitId: null, models: DEFAULT_UNIT_MODELS });
+const noAttacker = (): AttackerSelection => ({ armyId: null, unitId: null, leaderId: null, models: DEFAULT_UNIT_MODELS, rows: [], detachmentIds: [] });
+const noDefender = (): DefenderSelection => ({ armyId: null, unitId: null, models: DEFAULT_UNIT_MODELS, detachmentIds: [] });
 
 function browserStorage(): KeyValueStorage | undefined {
   try {
@@ -160,7 +161,7 @@ function normalise(raw: unknown): StoredState {
   reconcileAttacker(attacker, armies, units);
   reconcileDefender(defender, armies, units);
   const toggles = toToggles(raw.toggles);
-  pruneToggles(toggles, [...armies, ...units].flatMap((x) => x.abilities));
+  pruneToggles(toggles, allAbilities(armies, units));
   return {
     armies,
     units,
@@ -194,6 +195,7 @@ function toAttacker(value: unknown): AttackerSelection {
     leaderId: optionalId(value.leaderId),
     models: num(value.models, DEFAULT_UNIT_MODELS),
     rows: list(value.rows, toLoadoutRow),
+    detachmentIds: toIds(value.detachmentIds),
   };
 }
 
@@ -204,10 +206,13 @@ function toLoadoutRow(value: unknown): LoadoutRow | null {
 
 function toDefenderSelection(value: unknown): DefenderSelection {
   if (!isRecord(value)) return noDefender();
-  return { armyId: optionalId(value.armyId), unitId: optionalId(value.unitId), models: num(value.models, DEFAULT_UNIT_MODELS) };
+  return { armyId: optionalId(value.armyId), unitId: optionalId(value.unitId), models: num(value.models, DEFAULT_UNIT_MODELS), detachmentIds: toIds(value.detachmentIds) };
 }
 
 const optionalId = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null);
+
+/** The non-empty string ids of a list (saves from before detachments have none); reconciled afterwards. */
+const toIds = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v !== '') : []);
 
 /** States saved before conditions existed have none switched on. */
 function toConditions(value: unknown): AttackConditions {
@@ -343,7 +348,14 @@ function toUnitStats(value: Record<string, unknown>): UnitStats {
 
 function toArmy(value: unknown): Army | null {
   if (!isRecord(value) || typeof value.id !== 'string' || value.id === '' || typeof value.name !== 'string') return null;
-  return { id: value.id, name: value.name, abilities: list(value.abilities, toUnitAbility) };
+  // Saves from before detachments have none.
+  return { id: value.id, name: value.name, abilities: list(value.abilities, toUnitAbility), detachments: list(value.detachments, toDetachment) };
+}
+
+/** A detachment: a name and the rules that could be read, with a new id when it has none. */
+export function toDetachment(value: unknown): Detachment | null {
+  if (!isRecord(value) || typeof value.name !== 'string') return null;
+  return { id: typeof value.id === 'string' && value.id !== '' ? value.id : uid('detachment'), name: value.name, abilities: list(value.abilities, toUnitAbility) };
 }
 
 const BUILTIN_KEYS: readonly (keyof AttackConditions)[] = BUILTIN_CONDITIONS.map((b) => b.key);

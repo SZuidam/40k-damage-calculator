@@ -13,8 +13,9 @@ export const SHARE_FORMAT = 'damage-calculator-share';
 /**
  * 3 (session 16): armies and units. 1–2 held profiles, defender presets and weapon profiles,
  * which units replaced; those files are refused with an explanation. Weapon types, unit
- * abilities and army rules (`armies`) and banner links (`banner`) were added to version 3 later;
- * files without them load with ranged weapons, no abilities and no banner.
+ * abilities and army rules (`armies`), banner links (`banner`) and detachments (`armies[].detachments`)
+ * were added to version 3 later; files without them load with ranged weapons, no abilities, no
+ * banner and no detachments.
  */
 export const SHARE_VERSION = 3;
 /** Refuse pasted text or files above this many characters. */
@@ -34,15 +35,23 @@ export interface SharedUnit extends UnitStats {
   banner?: string;
 }
 
-/** The rules of an army whose units are in the file, matched by name on import. */
-export interface SharedArmy {
+/** A detachment of an army in the file, matched by name on import. */
+export interface SharedDetachment {
   name: string;
   abilities: AbilityContent[];
 }
 
+/** The rules and detachments of an army whose units are in the file, matched by name on import. */
+export interface SharedArmy {
+  name: string;
+  abilities: AbilityContent[];
+  /** Left out when the army has none (and in files from before detachments). */
+  detachments?: SharedDetachment[];
+}
+
 export interface ShareData {
   units: SharedUnit[];
-  /** Army rules of the armies in the file (only armies that have rules); [] for none. */
+  /** Army rules and detachments of the armies in the file (only armies that have either); [] for none. */
   armies: SharedArmy[];
 }
 
@@ -70,7 +79,7 @@ function armyName(unit: Unit, armies: readonly Army[]): string | null {
 
 /**
  * A file with the units whose ids are in `unitIds`, in the order of `state.units`, plus the rules
- * of their armies (armies without rules are left out).
+ * and detachments of their armies (armies without either are left out).
  */
 export function buildShareFile(state: ShareState, unitIds: readonly string[], now = new Date()): ShareFile {
   const units = state.units.filter((u) => unitIds.includes(u.id));
@@ -80,8 +89,15 @@ export function buildShareFile(state: ShareState, unitIds: readonly string[], no
     version: SHARE_VERSION,
     exportedAt: now.toISOString(),
     units: units.map((u) => toShared(u, armyName(u, state.armies), state.banners?.[u.id])),
-    armies: state.armies.filter((a) => armyIds.has(a.id) && a.abilities.length > 0).map((a) => ({ name: a.name, abilities: a.abilities.map(abilityContent) })),
+    armies: state.armies.filter((a) => armyIds.has(a.id) && (a.abilities.length > 0 || a.detachments.length > 0)).map(sharedArmyOf),
   };
+}
+
+/** An army as in a file: its rules and (when it has any) its detachments, without ids. */
+function sharedArmyOf(a: Army): SharedArmy {
+  const shared: SharedArmy = { name: a.name, abilities: a.abilities.map(abilityContent) };
+  if (a.detachments.length > 0) shared.detachments = a.detachments.map((d) => ({ name: d.name, abilities: d.abilities.map(abilityContent) }));
+  return shared;
 }
 
 function toShared(u: Unit, army: string | null, banner: string | undefined): SharedUnit {
@@ -146,8 +162,19 @@ function toSharedAbility(a: UnitAbility): AbilityContent {
   return { ...abilityContent(a), name: cleanName(a.name) };
 }
 
-/** An army's rules: a clean name and the abilities that could be read. */
+/** An army's rules and detachments: a clean name and the abilities and detachments that could be read. */
 function toSharedArmy(value: unknown): SharedArmy | null {
+  if (!isRecord(value)) return null;
+  const name = cleanName(value.name);
+  if (name === '') return null;
+  const army: SharedArmy = { name, abilities: list(value.abilities, toUnitAbility).map(toSharedAbility) };
+  const detachments = list(value.detachments, toSharedDetachment);
+  if (detachments.length > 0) army.detachments = detachments;
+  return army;
+}
+
+/** A detachment: a clean name and the rules that could be read. */
+function toSharedDetachment(value: unknown): SharedDetachment | null {
   if (!isRecord(value)) return null;
   const name = cleanName(value.name);
   if (name === '') return null;
@@ -242,6 +269,8 @@ export interface ImportSummary {
   armies: number;
   /** Army rules added to or replaced in the armies of the imported units. */
   armyRules: number;
+  /** Detachments added to, or whose rules changed in, the armies of the imported units. */
+  detachments: number;
 }
 
 /**
@@ -266,14 +295,14 @@ export function uniqueName(taken: readonly string[], name: string): string {
  * banner link in the file is put in `state.banners`; a replaced unit without one keeps its banner.
  */
 export function applyImport(data: ShareData, items: readonly ImportItem[], state: ShareState, policy: ConflictPolicy): ImportSummary {
-  const summary: ImportSummary = { added: 0, renamed: 0, replaced: 0, armies: 0, armyRules: 0 };
+  const summary: ImportSummary = { added: 0, renamed: 0, replaced: 0, armies: 0, armyRules: 0, detachments: 0 };
   const touched = new Set<Army>();
 
   const armyIdFor = (name: string | null): string | null => {
     if (name === null) return null;
     const existing = findArmy(state.armies, name);
     if (existing) return existing.id;
-    const army: Army = { id: uid('army'), name, abilities: [] };
+    const army: Army = { id: uid('army'), name, abilities: [], detachments: [] };
     state.armies.push(army);
     summary.armies += 1;
     return army.id;
@@ -313,25 +342,55 @@ export function applyImport(data: ShareData, items: readonly ImportItem[], state
       abilities: withIds(unit.abilities),
     });
   }
-  for (const army of touched) summary.armyRules += mergeArmyRules(army, data.armies);
+  for (const army of touched) {
+    const merged = mergeArmy(army, data.armies);
+    summary.armyRules += merged.armyRules;
+    summary.detachments += merged.detachments;
+  }
   return summary;
 }
 
+/** Whether a list of rules from a file is valid (as the abilities of one unit, army or detachment). */
+const validRules = (rules: readonly AbilityContent[]) => validateAbilities(rules.map((a) => ({ ...a, id: '' }))) === undefined;
+
 /**
- * Merge the file's rules for `army` (matched by name) into it, by ability name: a rule with a
- * new name is added, one with a name in use replaces that rule (keeping its id) unless it is the
- * same already. Invalid rules are skipped. Returns how many rules were added or replaced.
+ * Merge `rules` into `target` (in place) by ability name: a rule with a new name is added, one
+ * with a name in use replaces that rule (keeping its id) unless it is the same already. Returns
+ * how many rules were added or replaced.
  */
-export function mergeArmyRules(army: Army, armies: readonly SharedArmy[]): number {
-  const shared = armies.find((a) => sameName(a.name, army.name));
-  if (!shared || validateAbilities(shared.abilities.map((a) => ({ ...a, id: '' }))) !== undefined) return 0;
+function mergeRules(target: UnitAbility[], rules: readonly AbilityContent[]): number {
   let changed = 0;
-  for (const rule of shared.abilities) {
-    const existing = army.abilities.find((a) => sameName(a.name, rule.name));
+  for (const rule of rules) {
+    const existing = target.find((a) => sameName(a.name, rule.name));
     if (existing && sameAbilityContent(existing, rule)) continue;
     if (existing) Object.assign(existing, abilityContent(rule));
-    else army.abilities.push({ id: uid('ability'), ...abilityContent(rule) });
+    else target.push({ id: uid('ability'), ...abilityContent(rule) });
     changed += 1;
   }
   return changed;
+}
+
+/**
+ * Merge the file's rules and detachments for `army` (matched by name) into it. Army rules merge
+ * by name (mergeRules). A detachment with a new name is added with new ids; one with a name in
+ * use merges its rules by name the same way. An invalid list of rules (the army's, or one
+ * detachment's) is skipped. Returns how many army rules were added or replaced, and how many
+ * detachments were added or had rules added or replaced.
+ */
+export function mergeArmy(army: Army, armies: readonly SharedArmy[]): { armyRules: number; detachments: number } {
+  const result = { armyRules: 0, detachments: 0 };
+  const shared = armies.find((a) => sameName(a.name, army.name));
+  if (!shared) return result;
+  if (validRules(shared.abilities)) result.armyRules = mergeRules(army.abilities, shared.abilities);
+  for (const detachment of shared.detachments ?? []) {
+    if (!validRules(detachment.abilities)) continue;
+    const existing = army.detachments.find((d) => sameName(d.name, detachment.name));
+    if (existing) {
+      if (mergeRules(existing.abilities, detachment.abilities) > 0) result.detachments += 1;
+    } else {
+      army.detachments.push({ id: uid('detachment'), name: detachment.name, abilities: withIds(detachment.abilities) });
+      result.detachments += 1;
+    }
+  }
+  return result;
 }

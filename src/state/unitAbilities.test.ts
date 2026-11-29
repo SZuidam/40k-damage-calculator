@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { weapon } from '../engine/testFixtures';
-import { noAbilities, noConditions, type AbilityEffect, type Army, type Unit, type UnitAbility, type WeaponAbilities } from '../types';
+import { noAbilities, noConditions, type AbilityEffect, type Army, type Detachment, type Unit, type UnitAbility, type WeaponAbilities } from '../types';
 import {
   abilitiesFor,
+  allAbilities,
   abilitySummary,
   activeFor,
   addToDice,
@@ -105,7 +106,7 @@ describe('abilitiesFor', () => {
     const own = ability('Own', [{ kind: 'stat', stat: 'strength', amount: 1 }]);
     const captain = unit({ id: 'cap', name: 'Captain', abilities: [aura, ability('Captain only', [{ kind: 'stat', stat: 'damage', amount: 1 }])] });
     const squad = unit({ abilities: [own, ability('Leading', [{ kind: 'ap', amount: 1 }], { appliesTo: 'ledUnit' })] });
-    const army: Army = { id: 'sm', name: 'Space Marines', abilities: [ability('Oath', [{ kind: 'reroll', roll: 'hit', which: 'failed' }])] };
+    const army: Army = { id: 'sm', name: 'Space Marines', detachments: [], abilities: [ability('Oath', [{ kind: 'reroll', roll: 'hit', which: 'failed' }])] };
     expect(abilitiesFor(squad, captain, army).map((a) => [a.ability.name, a.origin, a.from])).toEqual([
       ['Own', 'unit', 'Intercessors'],
       ['Rites of Battle', 'leader', 'Captain'],
@@ -341,13 +342,13 @@ describe('defensive abilities', () => {
 
   it('leaves abilities that only defend out of the attack', () => {
     const squad = unit({ abilities: [ironHide, mixed, shockAssault] });
-    const army: Army = { id: 'sm', name: 'Space Marines', abilities: [ability('Army hide', ironHide.effects)] };
+    const army: Army = { id: 'sm', name: 'Space Marines', detachments: [], abilities: [ability('Army hide', ironHide.effects)] };
     expect(abilitiesFor(squad, null, army).map((a) => a.ability.name)).toEqual(['Mixed', 'Shock Assault']);
   });
 
   it('takes the defender’s own abilities and army rules with a defensive effect, not those for a led unit', () => {
     const squad = unit({ abilities: [ironHide, mixed, shockAssault, ability('Aura', ironHide.effects, { appliesTo: 'ledUnit' })] });
-    const army: Army = { id: 'sm', name: 'Space Marines', abilities: [ability('Army hide', ironHide.effects), ability('Oath', [{ kind: 'reroll', roll: 'hit', which: 'failed' }])] };
+    const army: Army = { id: 'sm', name: 'Space Marines', detachments: [], abilities: [ability('Army hide', ironHide.effects), ability('Oath', [{ kind: 'reroll', roll: 'hit', which: 'failed' }])] };
     expect(defensiveAbilitiesFor(squad, army).map((a) => [a.ability.name, a.origin, a.from])).toEqual([
       ['Iron Hide', 'defender', 'Intercessors'],
       ['Mixed', 'defender', 'Intercessors'],
@@ -384,5 +385,34 @@ describe('defensive abilities', () => {
     expect(effectSummary({ kind: 'woundPenalty', strongerOnly: true })).toBe('Enemy -1 to wound if S > T');
     expect(effectSummary({ kind: 'woundPenalty', strongerOnly: false })).toBe('Enemy -1 to wound');
     expect(abilitySummary(ironHide)).toBe('Enemy -1 to wound if S > T');
+  });
+});
+
+describe('detachment rules', () => {
+  const hide = ability('Hide', [{ kind: 'woundPenalty', strongerOnly: false }]);
+  const plusHit = ability('Plus hit', [{ kind: 'roll', roll: 'hit', amount: 1 }]);
+  const rerollOnes = ability('Re-roll ones', [{ kind: 'reroll', roll: 'hit', which: 'ones' }]);
+  const gladius: Detachment = { id: 'gladius', name: 'Gladius', abilities: [plusHit, hide] };
+  const firestorm: Detachment = { id: 'firestorm', name: 'Firestorm', abilities: [rerollOnes] };
+  const army: Army = { id: 'sm', name: 'Space Marines', abilities: [ability('Oath', [{ kind: 'reroll', roll: 'hit', which: 'failed' }])], detachments: [gladius, firestorm] };
+
+  it('adds the ticked detachments’ rules after the army rules, for the attack', () => {
+    expect(abilitiesFor(unit(), null, army, [gladius, firestorm]).map((a) => [a.ability.name, a.origin, a.from])).toEqual([
+      ['Oath', 'army', 'Space Marines'],
+      ['Plus hit', 'detachment', 'Gladius'],
+      ['Re-roll ones', 'detachment', 'Firestorm'],
+    ]);
+    // Without detachments only the army rules count.
+    expect(abilitiesFor(unit(), null, army).map((a) => a.origin)).toEqual(['army']);
+  });
+
+  it('adds their defensive rules for the defender', () => {
+    expect(defensiveAbilitiesFor(unit(), army, [gladius, firestorm]).map((a) => [a.ability.name, a.origin, a.from])).toEqual([['Hide', 'defenderDetachment', 'Gladius']]);
+    expect(defensiveAbilitiesFor(unit(), army)).toEqual([]);
+  });
+
+  it('lists every ability for pruning toggles: army rules, detachment rules and unit abilities', () => {
+    const own = ability('Own', []);
+    expect(allAbilities([army], [unit({ abilities: [own] })]).map((a) => a.name)).toEqual(['Oath', 'Plus hit', 'Hide', 'Re-roll ones', 'Own']);
   });
 });

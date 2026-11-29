@@ -1,23 +1,22 @@
 import { bannerCss, isBannerUrl, type Banners } from '../state/banners';
 import { uid } from '../state/ids';
 import { byName, statsSummary } from '../state/presets';
-import { copyUnit, deleteArmy, groupUnits, isNameTaken, newUnit, sameUnit, unitSummary, unitsInArmy, type ArmyFilter } from '../state/units';
+import { copyUnit, groupUnits, newUnit, sameUnit, unitSummary, type ArmyFilter } from '../state/units';
 import type { Army, StoredWeapon, Unit } from '../types';
 import { abilityList } from './abilityList';
 import { prepareBanner, prepareBannerUrl } from './bannerImage';
 import { field, h, numberValue, select, setFieldError } from './dom';
-import { Menu } from './menu';
-import { MAX_PRESET_NAME, confirmDialog, openModal, promptName } from './modal';
+import { MAX_PRESET_NAME, confirmDialog } from './modal';
 import { INVULN_OPTIONS, SAVE_OPTIONS, keywordToggles } from './statFields';
 import { hasErrors, validateUnit } from './validation';
 import { openWeaponModal } from './weaponModal';
 
 export interface UnitsPanelOptions {
-  /** Mutated in place. */
-  armies: Army[];
+  /** Read only: armies are managed in the Armies tab. */
+  armies: readonly Army[];
   /** Mutated in place. */
   units: Unit[];
-  /** Armies or units changed (added, edited, deleted). */
+  /** Units changed (added, edited, deleted). */
   onChange: () => void;
   /** Banner images by unit id (only links are exported), mutated in place. */
   banners: Banners;
@@ -25,11 +24,9 @@ export interface UnitsPanelOptions {
   onBannersChange: () => boolean;
 }
 
-const ARMY_TAKEN = 'An army with this name already exists';
-
 /**
- * The Units tab of the configuration drawer. The list view has an army filter with a ⋯ menu
- * (New army…, Rename…, Delete) and the units grouped by army. ✎ and "+ New unit" replace the
+ * The Units tab of the configuration drawer. The list view has an army filter and the units
+ * grouped by army (armies are managed in the Armies tab). ✎ and "+ New unit" replace the
  * list with an editor that works on a draft copy: Save writes it back, Back discards it.
  * Each unit holds its own weapons, edited with the weapon modal.
  */
@@ -50,16 +47,6 @@ export class UnitsPanel {
       this.filter = this.filterSelect.value;
       this.render();
     });
-    const noArmy = () => (this.selectedArmy() ? null : 'Select an army first');
-    const menu = new Menu({
-      label: 'Army actions',
-      items: [
-        { label: 'New army…', onSelect: () => void this.createArmy() },
-        { label: 'Army rules…', disabledReason: noArmy, onSelect: () => void this.editArmyRules() },
-        { label: 'Rename…', disabledReason: noArmy, onSelect: () => void this.renameArmy() },
-        { label: 'Delete', danger: true, disabledReason: noArmy, onSelect: () => void this.removeArmy() },
-      ],
-    });
 
     this.groups = h('div', { class: 'unit-groups' });
     this.empty = h('p', { class: 'list-empty' });
@@ -72,8 +59,12 @@ export class UnitsPanel {
     this.listView = h(
       'div',
       { class: 'manage-panel' },
-      h('p', { class: 'panel-hint' }, 'Define armies and their units. Every unit has its own weapons: two units can both have a Bolt rifle, each with its own profile.'),
-      h('div', { class: 'preset-bar units-toolbar' }, h('div', { class: 'field preset-field' }, h('label', { for: this.filterSelect.id }, 'Army'), this.filterSelect), menu.element),
+      h(
+        'p',
+        { class: 'panel-hint' },
+        'Define your units. Every unit has its own weapons: two units can both have a Bolt rifle, each with its own profile. Armies and their rules are set up in the Armies tab.',
+      ),
+      h('div', { class: 'preset-bar units-toolbar' }, h('div', { class: 'field preset-field' }, h('label', { for: this.filterSelect.id }, 'Army'), this.filterSelect)),
       this.groups,
       this.empty,
       h('div', { class: 'panel-actions-group' }, this.addUnit),
@@ -134,82 +125,6 @@ export class UnitsPanel {
       h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, u.name), h('span', { class: 'manage-detail' }, unitSummary(u))),
       h('div', { class: 'row-actions' }, edit, remove),
     );
-  }
-
-  // ---------- armies ----------
-
-  /** "Army rules…": the abilities every unit of the selected army has, edited in place. */
-  private async editArmyRules(): Promise<void> {
-    const army = this.selectedArmy();
-    if (!army) return;
-    await openModal<void>({
-      title: `Army rules: ${army.name}`,
-      cancelValue: undefined,
-      className: 'modal--wide',
-      content: (close) => {
-        const done = h('button', { type: 'button', class: 'button primary' }, 'Done');
-        done.addEventListener('click', () => close());
-        return [
-          h(
-            'div',
-            { class: 'modal-body' },
-            h('p', { class: 'modal-hint' }, `Rules every unit of ${army.name} has when it attacks, such as a detachment rule. Changes are saved straight away.`),
-            abilityList({
-              abilities: army.abilities,
-              scope: 'army',
-              label: `Army rules of ${army.name}`,
-              addLabel: '+ New army rule',
-              onChange: () => {
-                this.options.onChange();
-                this.render();
-              },
-            }),
-          ),
-          h('div', { class: 'modal-actions' }, done),
-        ];
-      },
-    });
-  }
-
-  private armyNames(except?: Army): string[] {
-    return this.options.armies.filter((a) => a !== except).map((a) => a.name);
-  }
-
-  private async createArmy(): Promise<void> {
-    const taken = this.armyNames();
-    const name = await promptName('New army', '', { confirmLabel: 'Create', validate: (n) => (isNameTaken(taken, n) ? ARMY_TAKEN : undefined) });
-    if (!name) return;
-    const army: Army = { id: uid('army'), name, abilities: [] };
-    this.options.armies.push(army);
-    this.filter = army.id;
-    this.options.onChange();
-    this.render();
-    this.filterSelect.focus();
-  }
-
-  private async renameArmy(): Promise<void> {
-    const army = this.selectedArmy();
-    if (!army) return;
-    const taken = this.armyNames(army);
-    const name = await promptName('Rename army', army.name, { confirmLabel: 'Rename', validate: (n) => (isNameTaken(taken, n) ? ARMY_TAKEN : undefined) });
-    if (!name || name === army.name) return;
-    army.name = name;
-    this.options.onChange();
-    this.render();
-  }
-
-  private async removeArmy(): Promise<void> {
-    const army = this.selectedArmy();
-    if (!army) return;
-    const count = unitsInArmy(this.options.units, army.id);
-    const note = count === 0 ? '' : ` Its ${count === 1 ? 'unit stays' : `${count} units stay`}, without an army.`;
-    const ok = await confirmDialog(`Delete the army "${army.name}"?${note}`, { confirmLabel: 'Delete', danger: true, title: 'Delete army' });
-    if (!ok) return;
-    deleteArmy(this.options.armies, this.options.units, army.id);
-    this.filter = 'all';
-    this.options.onChange();
-    this.render();
-    this.filterSelect.focus();
   }
 
   // ---------- unit editor ----------
@@ -456,7 +371,7 @@ export class UnitsPanel {
         'section',
         { class: 'settings-section unit-weapons unit-abilities' },
         h('h3', {}, 'Abilities'),
-        h('p', { class: 'panel-hint' }, 'What the unit does to its attacks, and (for a character) to the unit it leads. Army rules are under the ⋯ menu of the army.'),
+        h('p', { class: 'panel-hint' }, 'What the unit does to its attacks, and (for a character) to the unit it leads. Army and detachment rules are set up in the Armies tab.'),
         abilityList({
           abilities: draft.abilities,
           scope: 'unit',

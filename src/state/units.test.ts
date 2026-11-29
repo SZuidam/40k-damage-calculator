@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { noAbilities, type Army, type StoredWeapon, type Unit } from '../types';
-import { copyUnit, deleteArmy, groupUnits, isNameTaken, newUnit, sameUnit, unitSummary, unitsInArmy } from './units';
+import { noAbilities, type Army, type StoredWeapon, type Unit, type UnitAbility } from '../types';
+import { armySummary, copyArmy, copyUnit, deleteArmy, detachmentSummary, groupUnits, isNameTaken, newArmy, newDetachment, newUnit, sameArmy, sameUnit, unitSummary, unitsInArmy } from './units';
 
 const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() });
 const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() });
@@ -20,8 +20,8 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
 });
 
 const armies = (): Army[] => [
-  { id: 'sm', name: 'Space Marines', abilities: [] },
-  { id: 'cd', name: 'Chaos Daemons', abilities: [] },
+  { id: 'sm', name: 'Space Marines', abilities: [], detachments: [] },
+  { id: 'cd', name: 'Chaos Daemons', abilities: [], detachments: [] },
 ];
 
 describe('newUnit', () => {
@@ -119,5 +119,64 @@ describe('deleteArmy', () => {
     expect(units.map((u) => u.armyId)).toEqual([null, 'cd', null]);
     expect(deleteArmy(list, units, 'missing')).toBe(0);
     expect(list).toHaveLength(1);
+  });
+});
+
+describe('armies and detachments', () => {
+  const rule = (id: string, name: string): UnitAbility => ({
+    id,
+    name,
+    description: '',
+    appliesTo: 'unit',
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null },
+    effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
+  });
+  const marines = (): Army => ({
+    id: 'sm',
+    name: 'Space Marines',
+    abilities: [rule('oath', 'Oath of Moment')],
+    detachments: [
+      { id: 'gladius', name: 'Gladius', abilities: [rule('doctrine', 'Combat Doctrines')] },
+      { id: 'firestorm', name: 'Firestorm', abilities: [] },
+    ],
+  });
+
+  it('starts new armies and detachments empty, with fresh ids', () => {
+    expect(newArmy()).toMatchObject({ id: expect.stringMatching(/^army-/), name: '', abilities: [], detachments: [] });
+    expect(newDetachment()).toMatchObject({ id: expect.stringMatching(/^detachment-/), name: '', abilities: [] });
+  });
+
+  it('copies an army without sharing its rules or detachments', () => {
+    const army = marines();
+    const copy = copyArmy(army);
+    expect(copy).toEqual(army);
+    expect(sameArmy(copy, army)).toBe(true);
+    copy.detachments[0].abilities[0].name = 'Changed';
+    copy.detachments[1].name = 'Ironstorm';
+    copy.abilities.pop();
+    expect(army).toEqual(marines());
+  });
+
+  it('tells changed names, rules and detachments (in order) apart', () => {
+    const changed = (edit: (a: Army) => void) => {
+      const army = marines();
+      edit(army);
+      return sameArmy(army, marines());
+    };
+    expect(changed((a) => (a.name = 'Marines'))).toBe(false);
+    expect(changed((a) => a.abilities.pop())).toBe(false);
+    expect(changed((a) => a.detachments.reverse())).toBe(false);
+    expect(changed((a) => (a.detachments[1].name = 'Ironstorm'))).toBe(false);
+    expect(changed((a) => a.detachments[1].abilities.push(rule('x', 'Extra')))).toBe(false);
+    expect(changed(() => undefined)).toBe(true);
+  });
+
+  it('summarises an army and a detachment', () => {
+    const units = [unit(), unit({ id: 'u2' }), unit({ id: 'u3', armyId: 'cd' })];
+    expect(armySummary(marines(), units)).toBe('1 army rule · 2 detachments · 2 units');
+    expect(armySummary({ id: 'cd', name: 'Chaos Daemons', abilities: [], detachments: [] }, units)).toBe('No rules · 1 unit');
+    expect(armySummary({ ...marines(), id: 'x', detachments: [marines().detachments[0]] }, units)).toBe('1 army rule · 1 detachment · no units');
+    expect(detachmentSummary(marines().detachments[0])).toBe('1 rule');
+    expect(detachmentSummary(marines().detachments[1])).toBe('No rules');
   });
 });

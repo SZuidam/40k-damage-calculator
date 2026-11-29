@@ -15,14 +15,27 @@ A single-page browser app. You enter one or more attacking weapon profiles and a
 - `npm run build`: `tsc --noEmit` + `vite build` to `dist/`
 - `tsconfig.json` uses strict mode, `verbatimModuleSyntax` and `noUnusedLocals/Parameters`. Use `import type` for types.
 
+## Versioning (instruction for every session)
+
+The app version lives in `package.json` (`version`) and is shown in the footer of the configuration drawer ("Version 1.0.0"). `vite.config.ts` reads it and injects it as `__APP_VERSION__` (declared in `src/globals.d.ts`), so the footer follows `package.json` with no other change.
+
+**Bump the version as part of every change**, from 1.0.0 (2026-11-29) onward, using judgement on the size of the change:
+
+- **Minor** (`1.0.x` → `1.1.0`, `1.1.x` → `1.2.0`): a larger update, such as a new feature, a new ability effect, a new tab or panel, or a change to the storage or share format.
+- **Patch** (`1.1.0` → `1.1.1`, `1.1.2` → `1.1.3`): smaller fixes and updates, such as bug fixes, copy and styling tweaks, small UX improvements or refactors.
+- **Major** (`2.0.0`): only when the user asks for it.
+
+Bump once per branch or pull request, not once per commit: if the branch already carries a bump, a further change only raises it when it moves the update into a bigger category. Use `npm version <x.y.z> --no-git-tag-version` so `package-lock.json` follows, and mention the new version in the session's notes below.
+
 ## Layout
 
 ```
 index.html              static shell: sticky app bar (☰), attacker panel (unit picker host, conditions, loadout host, Optimise order), defender panel (unit picker host, defender host), run bar, results section
 src/
-  main.ts               app state, wiring of the main page (attacker and defender pickers, loadout rows, defender panel, Optimise order), the drawer and its tabs (Units · Settings), optimiser debounce, simulate button
+  main.ts               app state, wiring of the main page (attacker and defender pickers, loadout rows, defender panel, Optimise order), the drawer and its tabs (Armies · Units · Settings), optimiser debounce, simulate button
   style.css             design tokens on :root, dark mode, app bar, drawer + tabs, ⋯ menus, unit pickers, rows (container queries), chart, dialog styles
-  types.ts              WeaponStats, WeaponAbilities (+ copyAbilities), AttackConditions (+ noConditions), DEFENDER_KEYWORDS / KEYWORD_NAMES, StoredWeapon, LoadoutRow, AttackerSelection, DefenderSelection, WeaponProfile (engine input), DefenderProfile, Army, UnitStats, Unit, results
+  globals.d.ts          declares __APP_VERSION__ (injected from package.json by vite.config.ts)
+  types.ts              WeaponStats, WeaponAbilities (+ copyAbilities), AttackConditions (+ noConditions), DEFENDER_KEYWORDS / KEYWORD_NAMES, StoredWeapon, LoadoutRow, AttackerSelection, DefenderSelection, WeaponProfile (engine input), DefenderProfile, Detachment, Army, UnitStats, Unit, results
   engine/
     rng.ts              Rng type, mulberry32(seed), rollDie, d6 (default rng = Math.random)
     dice.ts             tryParseDice/parseDice, rollDice, diceDistribution (exact PMF), convolve, repeatDice, sums of expressions (rollDiceSum, diceSumDistribution, formatDiceSum)
@@ -35,34 +48,36 @@ src/
     *.test.ts           tests next to each module
   state/                pure, DOM-free, unit-tested
     ids.ts              uid()
-    storage.ts          loadState / saveState (key damage-calculator:v5), v4 → v5 (fromV4: armies, units, conditions, iterations), shape checks (incl. toArmy / toUnit / toLoadoutRow), defaults (the example army and unit)
-    loadout.ts          the main page's picks: newLoadout, syncLoadout, armyOf, unitsOfArmy, armyChoices, defaultArmyId, reconcileAttacker / reconcileDefender, carriedWeapons, resolveLoadout (engine input), defenderOf, reorderCarried
+    storage.ts          loadState / saveState (key damage-calculator:v5), v4 → v5 (fromV4: armies, units, conditions, iterations), shape checks (incl. toArmy / toDetachment / toUnit / toLoadoutRow), defaults (the example army and unit)
+    loadout.ts          the main page's picks: newLoadout, syncLoadout, armyOf, unitsOfArmy, armyChoices, defaultArmyId, reconcileAttacker / reconcileDefender (incl. the ticked detachments), selectedDetachments, carriedWeapons, resolveLoadout (engine input), defenderOf, reorderCarried
     abilities.ts        ability labels, "Add ability…" choices, withAbilityValue, withAntiValue / withoutAnti, parseAntiValue, sameAbilities
     presets.ts          pickStats, sameCombatStats, sameDefender, byName, statsSummary, statLine
-    units.ts            armies and units: newUnit, copyUnit, sameUnit, isNameTaken, unitSummary, groupUnits, unitsInArmy, deleteArmy
-    share.ts            unit export file (buildShareFile / serializeShareFile, version 3, with unit abilities, army rules and banner links), parseShareText, planImport, applyImport, mergeArmyRules, sameUnitContent, uniqueName
-    unitAbilities.ts    user-defined unit / leader / army abilities: abilitiesFor, defensiveAbilitiesFor, isActive / activeFor / abilityNeeds, pruneToggles, BUILTIN_CONDITIONS, applyAbilities (+ addToDice, grantAbilities), applyDefensiveAbilities, copies, comparison and summaries
+    units.ts            armies and units: newUnit, copyUnit, sameUnit, isNameTaken, unitSummary, groupUnits, unitsInArmy, deleteArmy; newArmy, copyArmy, sameArmy, armySummary, newDetachment, copyDetachment, sameDetachment, detachmentSummary
+    share.ts            unit export file (buildShareFile / serializeShareFile, version 3, with unit abilities, army rules, detachments and banner links), parseShareText, planImport, applyImport, mergeArmy, sameUnitContent, uniqueName
+    unitAbilities.ts    user-defined unit / leader / army / detachment abilities: abilitiesFor, defensiveAbilitiesFor, allAbilities, isActive / activeFor / abilityNeeds, pruneToggles, BUILTIN_CONDITIONS, applyAbilities (+ addToDice, grantAbilities), applyDefensiveAbilities, copies, comparison and summaries
     banners.ts          unit banner images (unit id → data URL or https link) under their own localStorage key: loadBanners / saveBanners / pruneBanners, isBannerData / isBannerUrl / normalizeBannerUrl / bannerCss; links are exported, data URLs never
   ui/
     dom.ts              h() element builder, field/select helpers, option lists
-    validation.ts       validateWeaponStats / validateLoadoutRow / validateDefender / validateUnit / validateIterations, abilityValueError, antiValueError, LIMITS
+    validation.ts       validateWeaponStats / validateLoadoutRow / validateDefender / validateUnit / validateArmy / detachmentError / validateIterations, abilityValueError, antiValueError, LIMITS
     modal.ts            openModal() around a native <dialog>, confirmDialog(), promptName() (optional validate)
-    drawer.ts           Drawer class: the configuration <dialog> sliding in from the right, ARIA tabs (Units · Settings), open(tab?)
+    drawer.ts           Drawer class: the configuration <dialog> sliding in from the right, ARIA tabs (Armies · Units · Settings), open(tab?), footer with the app version
     menu.ts             Menu class: ⋯ button + menu (arrow keys, Esc, click outside, disabled items with a reason)
     weaponModal.ts      openWeaponModal(initial?, { takenNames? }): create or edit a weapon profile of a unit (Ranged / Melee, stats, abilities)
     weaponAbilityEditor.ts  weaponAbilityEditor(): the "Add ability…" dropdown + chips, shared by the weapon modal and "Gain weapon abilities" effects
-    abilityModal.ts     openAbilityModal(initial?, { scope, takenNames }): create or edit a unit ability or army rule
+    abilityModal.ts     openAbilityModal(initial?, { scope, takenNames }): create or edit a unit ability, army rule or detachment rule (scope 'unit' | 'army' | 'detachment')
     markup.ts           parseMarkup / renderMarkup / markupToText: light markup (bold, italic, lists, paragraphs) for ability descriptions, built as DOM nodes
     bannerImage.ts      prepareBanner(file): scale a picked image to fit 1200 × 800 and encode it as a WebP data URL of at most 600k characters; prepareBannerUrl(text): check an https link and that its image loads
-    abilityList.ts      abilityList(): a list of abilities with ✎ / ✕ / + New, for the unit editor and the army rules dialog
+    abilityList.ts      abilityList(): a list of abilities with ✎ / ✕ / + New, for the unit editor, the army editor and the detachment modal
     abilitiesLine.ts    renderAbilitiesLine() and abilityStatus(): the main page's "Abilities" lines of the attack and of the defender (active / "Needs: …")
     abilityValuePopover.ts  openAbilityValuePopover(): small pop-up asking for the X of Sustained Hits / Blast / Cleave / Rapid Fire / Melta or the Y of Anti-X Y+
     statChips.ts        statChips(): read-only stat chips + ability text (Blast / Rapid Fire / Melta bonuses, active Anti / condition outlines) for the rows
-    unitPicker.ts       UnitPicker class: the Army and Unit dropdowns of the attacker and the defender
+    unitPicker.ts       UnitPicker class: the Army, Detachments and Unit fields of the attacker and the defender
+    detachmentPicker.ts DetachmentPicker class: dropdown-style button + popover of checkboxes, one per detachment of the side's army (hidden without detachments)
     loadoutRows.ts      LoadoutRows class: the attacking unit's weapons (firing number, Count, checkbox + name, chips, ↑ ↓), refreshStats()
     attackerModels.ts   renderAttackerModels() → { field, hint, render() }: the attacker's Models at the end of its picker row, with the "+1 leader" line
     defenderPanel.ts    renderDefenderPanel() → { render() }: Models plus the defending unit's read-only stat chips and keywords
-    unitsPanel.ts       UnitsPanel class (Units tab): army filter + ⋯ (New army… / Rename… / Delete), units grouped by army, unit editor on a draft with its own weapons
+    armiesPanel.ts      ArmiesPanel class (Armies tab): armies by name with ✎ / ✕, army editor on a draft (name, army rules, detachments), detachment modal
+    unitsPanel.ts       UnitsPanel class (Units tab): army filter, units grouped by army, unit editor on a draft with its own weapons
     statFields.ts       SAVE_OPTIONS / INVULN_OPTIONS and keywordToggles(), for the unit editor
     shareModal.ts       "Export…" (pick units grouped by army, Copy / Download) and "Import…" (paste or file, review, import), opened from the Settings tab
     conditionsForm.ts   renderAttackConditions(): the "Within half range" / "Charged this turn" toggles
@@ -476,6 +491,16 @@ The kill count of a sequence of damage rolls (with excess damage lost) stays the
 **UI:** the ability modal lists "Defensive: enemy -1 to wound" last, with *if S > T* / *always*, and a note on what *When* means for it (or that it does nothing on "The unit it leads"). The Defender panel gets an **Abilities** line under its stats (`renderAbilitiesLine(…, { side: 'defense' })`, toggles with their own element ids): active, or "Needs S above T 4", "Needs a Monster attacker", "No melee weapon ticked". The rows show the combined wound lever ("-1 to wound", outlined red, `.ability-penalty`) with the tooltip "-1 from the defender's Iron Hide (S 4 above T 3)"; it also shows "+0 to wound" when an attacker's +1 and the defender's -1 cancel. The calculation reads "passes on 4+ (S 4 vs T 3 needs 3+; -1 to wound)". `effectSummary`: "Enemy -1 to wound if S > T".
 
 **Verification:** `npm test` 427/427 (new: defensive helpers, `abilitiesFor` / `defensiveAbilitiesFor`, `applyDefensiveAbilities` for S > T / S = T / always / summed, ignored by `applyAbilities`; `resolveLoadout` with S above / at / below T, +1 S from the attacker, cancelling +1 to wound, weapon type, toggle, Charged and the attacker's keyword; `abilityStatus` for the defender; storage keep / drop; validation). `npm run build` is clean. Checked in Chrome: created Iron Hide on the Guardsmen (T3) through the modal; the defender line showed it active, the Bolt rifle and close combat weapon rows (S4) "-1 to wound" with the tooltip, the calculation "passes on 4+", wounds exactly half the hits (3.89 of 7.78); with T4 the chip read "Needs S above T 4" and the levers were gone; no console errors. Light mode and phone width were not checked.
+
+## Armies tab and detachments (session 24, 2026-11-29, branch `detachments`)
+
+**What:** army management moves out of the Units tab's ⋯ menu into its own **Armies** tab (first in the drawer: Armies · Units · Settings), and armies get **detachments**, each with its own rules. A list can field several detachments at once: the main page gets a **Detachments** field per side, and every ticked detachment's rules apply on top of the army rules. Decided with the user: the army editor works on a draft with Save / Back (like units), and picking another army starts with no detachments ticked.
+
+**Code:** `types.ts`: `Detachment { id, name, abilities }` (`appliesTo` ignored, like army rules), `Army.detachments`, `AttackerSelection.detachmentIds` / `DefenderSelection.detachmentIds` (in the army's order). `units.ts`: `newArmy`, `copyArmy`, `sameArmy` (name, rules, detachments in order), `newDetachment`, `copyDetachment`, `sameDetachment`, `armySummary` ("1 army rule · 2 detachments · 5 units", "No rules · no units"), `detachmentSummary`. `unitAbilities.ts`: `AbilityOrigin` gains `'detachment' | 'defenderDetachment'`; `abilitiesFor(attacker, leader, army, detachments = [])` and `defensiveAbilitiesFor(defender, army, detachments = [])` append the detachments' rules (`from` = the detachment's name); `allAbilities(armies, units)` for `pruneToggles` (main and storage). `loadout.ts`: `selectedDetachments(army, ids)`; both reconciles keep only ids of the (reconciled) army's detachments, de-duplicated, in its order. Storage (key unchanged, additive): `toArmy` reads `detachments` via `toDetachment` (malformed dropped, missing id → new one, missing → `[]`); `toAttacker` / `toDefenderSelection` read `detachmentIds` (non-empty strings, missing → `[]`). Share (`SHARE_VERSION` stays 3): `SharedArmy.detachments?` (left out when an army has none); an army is exported when it has rules **or** detachments; `mergeArmy` (was `mergeArmyRules`) merges army rules by name and detachments by name (new → added with new ids; same name → rules merged by name; an invalid rule list is skipped); `ImportSummary.detachments` counts detachments added or changed, and the import summary says "Added or updated N detachments." Validation: `validateArmy(army, takenNames)` (name 1–40 and unique, army rules, detachments named 1–40, unique within the army, valid rules), `detachmentNameError`, `detachmentError`.
+
+**UI:** `ui/armiesPanel.ts`: the list (name, summary, ✎ / ✕; ✕ asks "Delete the army … with its rules and detachments? Its N units stay, without an army.") and "+ New army"; the editor has Name, **Army rules** (`abilityList` scope `'army'`) and **Detachments** (name + "N rules", ✎ / ✕, "+ New detachment"), Back asks when the draft changed. ✎ / New on a detachment opens a modal on a copy with Name and its rules (`abilityList` scope `'detachment'`, noun "detachment rule"); Add / OK writes it into the draft, Cancel discards. `abilityModal.ts`: `AbilityScope`, `abilityNoun`; `'detachment'` behaves like `'army'` (no "Applies to"). `unitsPanel.ts`: the ⋯ menu and its army actions are gone; the Army filter and the unit editor's Army select stay; hints point to the Armies tab. `ui/detachmentPicker.ts`: a select-looking button ("No detachment" / the one name / "2 detachments", names in the tooltip) opening a popover (`.menu.detachment-menu`, anchored left) of checkboxes in the army's order; ↓ / ↑ on the button open it, arrow keys / Home / End move, Space ticks, Esc / Enter / Tab / a click outside close it (Esc only the popover); hidden while the army has no detachments. `UnitPicker` option `detachments` renders it right after Army and refreshes it in `render()`; the hint reads "Create armies under ☰ → Armies and units under ☰ → Units." `abilitiesLine.ts`: `originText()` with "Detachment rule of X" / "Detachment rule of the defender's detachment, X". `main.ts`: `ArmiesPanel.onChange` re-renders the Units tab and runs `onUnitsChanged`; `onArmyChange` clears the side's `detachmentIds`; the Simulate hint for an invalid army or detachment rule points to "☰ → Armies".
+
+**Verification:** `npm test` 452/452 (new: army copy / compare / summary, detachment origins on both sides and `allAbilities`, `selectedDetachments` and reconcile dropping foreign / deleted / duplicate ids, storage round trip / old saves / repair, export with detachments (also for an army without rules), import creating and merging detachments, invalid and nameless ones, older files, `validateArmy`, `originText`). `npm run build` is clean. Checked in Chrome (dev server): the Armies tab edits Space Marines (army rule Oath of Moment) and adds Gladius (+1 to hit) and Firestorm (re-roll hits of 1) through the detachment modal (no "Applies to"; a duplicate name is flagged and blocks Add); Back with changes asks "Discard the changes…"; the Units tab has no ⋯ menu and its unit editor still has the Army select. On the main page the Detachments field sits after Army on both sides; the popover works by mouse and keyboard (Space ticks, ↓ moves, Esc closes); "2 detachments" shows both rules as "Detachment rule of Gladius / Firestorm" chips; with the Ingress move toggle off the Bolt rifle's hits go from 8.89 to 9.72 with Gladius ticked (BS chip "3+ (+1)"). Deleting Gladius unticked it, switching the defender to a new army cleared its ticks, a reload kept the ticks, Export wrote the detachments, and importing a file with an extra detachment added it ("Added or updated 1 detachment."). No console errors. At 390px wide (same-origin iframe; the window could not be resized) the field and popover fit without horizontal scrolling. Note: an import whose units are all duplicates imports nothing, so its army rules and detachments aren't merged either (as before for army rules).
 
 ## Housekeeping
 
