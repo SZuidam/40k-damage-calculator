@@ -4,7 +4,7 @@ import { noConditions, type AbilityCondition, type WeaponType } from '../types';
 import { abilityStatus, originText } from './abilitiesLine';
 
 const sourced = (when: Partial<AbilityCondition>): SourcedAbility => ({
-  ability: { id: 'a', name: 'A', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, ...when }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] },
+  ability: { id: 'a', name: 'A', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] },
   origin: 'unit',
   from: 'Intercessors',
 });
@@ -26,6 +26,13 @@ describe('abilityStatus', () => {
     expect(abilityStatus(sourced({}), [], ctx).reason).toBe('No weapon ticked');
   });
 
+  it('names a custom target keyword with the resolver it is given', () => {
+    const names = (ref: string) => (ref === 'k-gravis' ? 'Gravis' : ref);
+    expect(abilityStatus(sourced({ targetKeyword: 'k-gravis' }), ['ranged'], ctx, undefined, names).reason).toBe('Needs a Gravis target');
+    expect(abilityStatus(sourced({ targetKeyword: 'k-gravis' }), ['ranged'], ctx, { toughness: 4, weapons: [] }, names).reason).toBe('Needs a Gravis attacker');
+    expect(abilityStatus(sourced({ targetKeyword: 'k-gravis' }), ['ranged'], { ...ctx, keywords: ['infantry', 'k-gravis'] }, undefined, names).active).toBe(true);
+  });
+
   it('for the defender: the attacker is the target, and "S > T" needs a ticked weapon stronger than its Toughness', () => {
     const hide = sourced({});
     hide.ability.effects = [{ kind: 'woundPenalty', strongerOnly: true }];
@@ -37,7 +44,7 @@ describe('abilityStatus', () => {
     hide.ability.when.weaponType = 'melee';
     expect(abilityStatus(hide, ['ranged', 'melee'], ctx, defense(['ranged', 8], ['melee', 4])).reason).toBe('Needs S above T 4');
     expect(abilityStatus(hide, ['ranged', 'melee'], ctx, defense(['ranged', 8], ['melee', 5])).active).toBe(true);
-    hide.ability.when = { ...hide.ability.when, weaponType: 'any', targetKeyword: 'monster' };
+    hide.ability.when = { ...hide.ability.when, weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] };
     expect(abilityStatus(hide, ['ranged'], ctx, defense(['ranged', 5])).reason).toBe('Needs a Monster attacker');
     // Always -1: no Strength needed.
     hide.ability.when.targetKeyword = null;

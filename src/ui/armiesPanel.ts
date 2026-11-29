@@ -1,6 +1,6 @@
 import { byName } from '../state/presets';
 import { armySummary, copyArmy, copyDetachment, deleteArmy, detachmentSummary, newArmy, newDetachment, sameArmy, unitsInArmy } from '../state/units';
-import type { Army, Detachment, Unit } from '../types';
+import type { Army, CustomKeyword, Detachment, Unit } from '../types';
 import { abilityList } from './abilityList';
 import { field, h, setFieldError } from './dom';
 import { MAX_PRESET_NAME, confirmDialog, openModal } from './modal';
@@ -13,6 +13,8 @@ export interface ArmiesPanelOptions {
   units: Unit[];
   /** Armies changed (added, edited, deleted). */
   onChange: () => void;
+  /** Read only: the user's own keywords, for the conditions of army and detachment rules. */
+  keywords: readonly CustomKeyword[];
 }
 
 /**
@@ -102,8 +104,10 @@ export class ArmiesPanel {
     /** Names of the other armies. */
     const takenArmyNames = () => armies.filter((a) => a.id !== draft.id).map((a) => a.name);
 
+    const keywords = this.options.keywords;
+    const keywordIds = () => keywords.map((k) => k.id);
     const validate = () => {
-      const result = validateArmy(draft, takenArmyNames());
+      const result = validateArmy(draft, takenArmyNames(), keywordIds());
       const nameError = nameTouched ? result.name : undefined;
       setFieldError(name, nameError);
       if (nameError) name.setAttribute('aria-describedby', errors.id);
@@ -130,7 +134,7 @@ export class ArmiesPanel {
           const edit = h('button', { type: 'button', class: 'icon-button', 'data-id': d.id, 'data-action': 'edit', 'aria-label': `Edit ${d.name}`, title: 'Edit' }, '✎');
           const remove = h('button', { type: 'button', class: 'icon-button remove', 'aria-label': `Delete ${d.name}`, title: 'Delete' }, '✕');
           edit.addEventListener('click', async () => {
-            const saved = await openDetachmentModal(copyDetachment(d), false, takenDetachmentNames(d));
+            const saved = await openDetachmentModal(copyDetachment(d), false, takenDetachmentNames(d), keywords);
             if (saved) Object.assign(d, saved);
             renderDetachments(`[data-id="${d.id}"][data-action="edit"]`);
             validate();
@@ -155,7 +159,7 @@ export class ArmiesPanel {
     };
 
     addDetachment.addEventListener('click', async () => {
-      const saved = await openDetachmentModal(newDetachment(), true, takenDetachmentNames());
+      const saved = await openDetachmentModal(newDetachment(), true, takenDetachmentNames(), keywords);
       if (!saved) return;
       draft.detachments.push(saved);
       renderDetachments(`[data-id="${saved.id}"][data-action="edit"]`);
@@ -196,6 +200,7 @@ export class ArmiesPanel {
           label: 'Army rules of this army',
           addLabel: '+ New army rule',
           onChange: () => validate(),
+          keywords,
         }),
       ),
       h(
@@ -238,9 +243,10 @@ let detachmentCounter = 0;
 
 /**
  * Create (`isNew`) or edit a detachment in a modal: its name (not one of `takenNames`) and its
- * rules, edited on `draft` (a copy). Resolves the draft on OK, or null on Cancel (nothing changes).
+ * rules, edited on `draft` (a copy), whose conditions can use `keywords`. Resolves the draft on OK,
+ * or null on Cancel (nothing changes).
  */
-function openDetachmentModal(draft: Detachment, isNew: boolean, takenNames: readonly string[]): Promise<Detachment | null> {
+function openDetachmentModal(draft: Detachment, isNew: boolean, takenNames: readonly string[], keywords: readonly CustomKeyword[]): Promise<Detachment | null> {
   detachmentCounter += 1;
   const inputId = `detachment-modal-${detachmentCounter}-name`;
   let nameInput: HTMLInputElement | undefined;
@@ -262,7 +268,7 @@ function openDetachmentModal(draft: Detachment, isNew: boolean, takenNames: read
       /** Whether the detachment can be confirmed; shows the problems (the name's only once touched). */
       const validate = (): boolean => {
         const nameProblem = detachmentNameError(draft.name, takenNames);
-        const rulesProblem = validateAbilities(draft.abilities);
+        const rulesProblem = validateAbilities(draft.abilities, keywords.map((k) => k.id));
         const shownName = nameTouched ? nameProblem : undefined;
         errors.textContent = [shownName, rulesProblem].filter(Boolean).join(' · ');
         setFieldError(name, shownName);
@@ -290,6 +296,7 @@ function openDetachmentModal(draft: Detachment, isNew: boolean, takenNames: read
           label: 'Rules of this detachment',
           addLabel: '+ New detachment rule',
           onChange: () => validate(),
+          keywords,
         }),
         h('div', { class: 'modal-actions' }, cancel, ok),
       );

@@ -20,12 +20,15 @@ const las = (): StoredWeapon => ({ id: 'w-las', name: 'Lascannon', type: 'ranged
 const intercessors = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
   name: 'Intercessors',
+  customKeywords: [],
   armyId: 'sm',
   toughness: 4,
   save: 3,
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [bolt(), las()],
   abilities: [],
   ...overrides,
@@ -168,7 +171,7 @@ describe('loadState', () => {
     expect(first.weapons[0].id).toMatch(/^weapon-/);
     expect(first.weapons[0].abilities).toEqual(noAbilities());
     // Out-of-range numbers are kept for validation to flag; non-numbers get the defaults.
-    expect(second).toEqual({ id: 'u2', name: 'Tough', armyId: 'sm', toughness: 4, save: 99, invuln: null, wounds: 3, keywords: [], weapons: [], abilities: [] });
+    expect(second).toEqual({ id: 'u2', name: 'Tough', armyId: 'sm', toughness: 4, save: 99, invuln: null, wounds: 3, keywords: [], stealth: false, feelNoPain: null, customKeywords: [], weapons: [], abilities: [] });
   });
 
   it('does not throw when storage throws', () => {
@@ -250,7 +253,7 @@ describe('v4 → v5', () => {
   it('keeps the armies, units, conditions and iterations, and drops the rest', () => {
     const storage = memoryStorage({ [V4_STORAGE_KEY]: JSON.stringify(v4()) });
     const state = loadState(storage);
-    expect(Object.keys(state).sort()).toEqual(['armies', 'attacker', 'conditions', 'damageRerolls', 'defender', 'iterations', 'toggles', 'units']);
+    expect(Object.keys(state).sort()).toEqual(['armies', 'attacker', 'conditions', 'damageRerolls', 'defender', 'iterations', 'keywords', 'toggles', 'units']);
     expect(state.armies).toEqual(v4().armies.map((a) => ({ ...a, detachments: [] })));
     expect(state.units).toEqual([intercessors()]);
     expect(state.conditions).toEqual({ halfRange: false, charged: true });
@@ -363,7 +366,7 @@ describe('weapon type on load', () => {
 });
 
 describe('abilities, leader and toggles on load', () => {
-  const oath = { id: 'a-oath', name: 'Oath', description: 'Oath of **Moment**\n- re-roll', appliesTo: 'unit', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
+  const oath = { id: 'a-oath', name: 'Oath', description: 'Oath of **Moment**\n- re-roll', appliesTo: 'unit', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
 
   it('gives units and armies saved without abilities none', () => {
     const { abilities: _, ...withoutAbilities } = intercessors();
@@ -376,7 +379,7 @@ describe('abilities, leader and toggles on load', () => {
 
   it('round trips unit and army abilities, the leader and the toggles', () => {
     const storage = memoryStorage();
-    const rites = { ...oath, id: 'a-rites', name: 'Rites', appliesTo: 'ledUnit', when: { toggle: false, conditions: ['halfRange', 'charged'], weaponType: 'melee', targetKeyword: 'monster' }, effects: [{ kind: 'critical', roll: 'hit', on: 5 }, { kind: 'grant', abilities: { ...noAbilities(), lethalHits: true } }] };
+    const rites = { ...oath, id: 'a-rites', name: 'Rites', appliesTo: 'ledUnit', when: { toggle: false, conditions: ['halfRange', 'charged'], weaponType: 'melee', targetKeyword: 'monster', unitKeywords: [] }, effects: [{ kind: 'critical', roll: 'hit', on: 5 }, { kind: 'grant', abilities: { ...noAbilities(), lethalHits: true } }] };
     const state = load(
       v5({
         armies: [{ id: 'sm', name: 'Space Marines', abilities: [oath] }],
@@ -396,7 +399,7 @@ describe('abilities, leader and toggles on load', () => {
     const broken = {
       name: 'Kept',
       appliesTo: 'aura',
-      when: { toggle: 'yes', conditions: ['charged', 'flying', 'charged', 3], weaponType: 'psychic', targetKeyword: 'titan' },
+      when: { toggle: 'yes', conditions: ['charged', 'flying', 'charged', 3], weaponType: 'psychic', targetKeyword: 'titan', unitKeywords: ['gravis', 4, '', 'gravis'] },
       effects: [
         { kind: 'stat', stat: 'attacks', amount: 9 },
         { kind: 'stat', stat: 'toughness', amount: 1 },
@@ -410,7 +413,8 @@ describe('abilities, leader and toggles on load', () => {
     expect(abilities).toHaveLength(1);
     const [kept] = abilities;
     expect(kept.id).toMatch(/^ability-/);
-    expect(kept).toMatchObject({ name: 'Kept', description: '', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null } });
+    // Keyword references that match nothing are kept: validation flags them, and they never match.
+    expect(kept).toMatchObject({ name: 'Kept', description: '', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: 'titan', unitKeywords: ['gravis'] } });
     // Out of range stays for validation to flag; unknown stats, rolls, re-rolls and kinds are dropped.
     expect(kept.effects).toEqual([{ kind: 'stat', stat: 'attacks', amount: 9 }]);
   });
@@ -431,13 +435,13 @@ describe('abilities, leader and toggles on load', () => {
   });
 
   it('turns the situations of older saves into built-in conditions and a toggle', () => {
-    const old = (situations: unknown[]) => load(v5({ units: [{ ...intercessors(), abilities: [{ ...oath, when: { situations, weaponType: 'any', targetKeyword: null } }] }] })).units[0].abilities[0].when;
-    expect(old([{ builtin: 'charged' }, { name: 'Oath target' }, { builtin: 'halfRange' }, { builtin: 'flying' }])).toEqual({ toggle: true, conditions: ['halfRange', 'charged'], weaponType: 'any', targetKeyword: null });
-    expect(old([{ name: '  ' }, { builtin: 'charged' }, 'x'])).toEqual({ toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null });
+    const old = (situations: unknown[]) => load(v5({ units: [{ ...intercessors(), abilities: [{ ...oath, when: { situations, weaponType: 'any', targetKeyword: null, unitKeywords: [] } }] }] })).units[0].abilities[0].when;
+    expect(old([{ builtin: 'charged' }, { name: 'Oath target' }, { builtin: 'halfRange' }, { builtin: 'flying' }])).toEqual({ toggle: true, conditions: ['halfRange', 'charged'], weaponType: 'any', targetKeyword: null, unitKeywords: [] });
+    expect(old([{ name: '  ' }, { builtin: 'charged' }, 'x'])).toEqual({ toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null, unitKeywords: [] });
   });
 
   it('keeps the toggles of abilities switched on by hand, without duplicates', () => {
-    const armies = [{ id: 'sm', name: 'Space Marines', abilities: [oath, { ...oath, id: 'a-always', name: 'Always', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null } }] }];
+    const armies = [{ id: 'sm', name: 'Space Marines', abilities: [oath, { ...oath, id: 'a-always', name: 'Always', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } }] }];
     expect(load(v5({ armies, toggles: ['a-oath', 'a-oath', '', 3, null, 'gone', 'a-always'] })).toggles).toEqual(['a-oath']);
     expect(load(v5({ armies, toggles: 'a-oath' })).toggles).toEqual([]);
     // The switched-on situations of older saves are not carried over.
@@ -460,13 +464,13 @@ describe('damage re-roll thresholds on load', () => {
   });
 
   it('keeps the Re-roll damage effect of unit abilities', () => {
-    const reroll = { id: 'a-dmg', name: 'Gets Hot', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'rerollDamage' }] };
+    const reroll = { id: 'a-dmg', name: 'Gets Hot', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'rerollDamage' }] };
     expect(load(v5({ units: [{ ...intercessors(), abilities: [reroll] }] })).units[0].abilities[0].effects).toEqual([{ kind: 'rerollDamage' }]);
   });
 });
 
 describe('mortal wounds and attacker models', () => {
-  const ability = (effects: unknown[]) => ({ id: 'a-mw', name: 'Hammer of Wrath', description: '', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null }, effects });
+  const ability = (effects: unknown[]) => ({ id: 'a-mw', name: 'Hammer of Wrath', description: '', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects });
   const effectsOf = (effects: unknown[]) => load(v5({ units: [{ ...intercessors(), abilities: [ability(effects)] }] })).units[0].abilities[0]?.effects;
 
   it('keeps the Inflict mortal wounds effect', () => {
@@ -503,7 +507,7 @@ describe('mortal wounds and attacker models', () => {
 });
 
 describe('detachments', () => {
-  const rule = { id: 'a-gladius', name: 'Gladius strike', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'roll', roll: 'hit', amount: 1 }] };
+  const rule = { id: 'a-gladius', name: 'Gladius strike', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'roll', roll: 'hit', amount: 1 }] };
   const armies = () => [
     {
       id: 'sm',
@@ -547,5 +551,79 @@ describe('detachments', () => {
     expect(state.armies[1].detachments).toEqual([{ id: 'host', name: 'Host', abilities: [] }]);
     expect(state.attacker.detachmentIds).toEqual(['gladius', 'firestorm']);
     expect(state.defender.detachmentIds).toEqual([]);
+  });
+});
+
+describe('keywords of the user’s own', () => {
+  const gravis = { id: 'k-gravis', name: 'Gravis' };
+  const rule = (when: Record<string, unknown>) => ({ id: 'a-gravis', name: 'Gravis strike', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when }, effects: [{ kind: 'roll', roll: 'hit', amount: 1 }] });
+
+  it('round trips the keyword list, unit keywords and keywords in conditions', () => {
+    const storage = memoryStorage();
+    const state = defaultState();
+    state.keywords.push(gravis, { id: 'k-term', name: 'Terminator' });
+    state.units[0].customKeywords = ['k-gravis'];
+    state.units[0].abilities = [rule({ unitKeywords: ['k-gravis', 'vehicle'], targetKeyword: 'k-term' }) as Unit['abilities'][number]];
+    saveState(state, storage);
+    const loaded = loadState(storage);
+    expect(loaded.keywords).toEqual(state.keywords);
+    expect(loaded.units[0].customKeywords).toEqual(['k-gravis']);
+    expect(loaded.units[0].abilities[0].when).toMatchObject({ unitKeywords: ['k-gravis', 'vehicle'], targetKeyword: 'k-term' });
+  });
+
+  it('starts saves from before keywords without any', () => {
+    const state = load(v5());
+    expect(state.keywords).toEqual([]);
+    expect(state.units[0].customKeywords).toEqual([]);
+    expect(state.units[0].abilities).toEqual([]);
+    expect(defaultState().keywords).toEqual([]);
+  });
+
+  it('repairs the keyword list: trims names, gives missing ids, drops nameless entries and repeated ids', () => {
+    const keywords = load(v5({ keywords: [{ id: 'k-gravis', name: ' Gravis ' }, { name: 'Terminator' }, { id: 'k-gravis', name: 'Again' }, { id: 'x', name: '  ' }, 'junk'] })).keywords;
+    expect(keywords.map((k) => k.name)).toEqual(['Gravis', 'Terminator']);
+    expect(keywords[0].id).toBe('k-gravis');
+    expect(keywords[1].id).toMatch(/^keyword-/);
+  });
+
+  it('drops unit keywords that are not in the list, keeping the list’s order', () => {
+    const units = [intercessors({ customKeywords: ['k-term', 'k-gone', 'k-gravis', 7] as unknown as string[] })];
+    const state = load(v5({ keywords: [gravis, { id: 'k-term', name: 'Terminator' }], units }));
+    expect(state.units[0].customKeywords).toEqual(['k-gravis', 'k-term']);
+  });
+
+  it('keeps unknown keywords in conditions, for validation to flag', () => {
+    const units = [intercessors({ abilities: [rule({ unitKeywords: ['k-gone'], targetKeyword: 'k-gone' })] as unknown as Unit['abilities'] })];
+    const when = load(v5({ keywords: [gravis], units })).units[0].abilities[0].when;
+    expect(when).toMatchObject({ unitKeywords: ['k-gone'], targetKeyword: 'k-gone' });
+  });
+
+  it('turns keywords of the user’s own that are now built in (like Walker) into the built-in ones', () => {
+    const units = [intercessors({ customKeywords: ['k-walker', 'k-gravis'], abilities: [rule({ unitKeywords: ['k-walker'] })] as unknown as Unit['abilities'] })];
+    const state = load(v5({ keywords: [gravis, { id: 'k-walker', name: 'Walker' }], units }));
+    expect(state.keywords).toEqual([gravis]);
+    expect(state.units[0].keywords).toContain('walker');
+    expect(state.units[0].customKeywords).toEqual(['k-gravis']);
+    expect(state.units[0].abilities[0].when.unitKeywords).toEqual(['walker']);
+  });
+});
+
+describe('core abilities on load', () => {
+  const load = (json: unknown) => loadState(memoryStorage({ [STORAGE_KEY]: JSON.stringify(json) }));
+  const withUnit = (fields: Record<string, unknown>) => ({ version: 5, armies: [], units: [{ ...intercessors(), ...fields }] });
+
+  it('round trips Stealth and Feel No Pain', () => {
+    const storage = memoryStorage();
+    const state = loadState(memoryStorage({ [STORAGE_KEY]: JSON.stringify(withUnit({ stealth: true, feelNoPain: 5 })) }));
+    saveState(state, storage);
+    expect(loadState(storage).units[0]).toMatchObject({ stealth: true, feelNoPain: 5 });
+  });
+
+  it('gives units saved before core abilities none, and drops a malformed Feel No Pain', () => {
+    const { stealth, feelNoPain, ...old } = intercessors();
+    expect([stealth, feelNoPain]).toEqual([false, null]);
+    expect(load({ version: 5, armies: [], units: [old] }).units[0]).toMatchObject({ stealth: false, feelNoPain: null });
+    for (const bad of [1, 7, 4.5, '5', true]) expect(load(withUnit({ feelNoPain: bad })).units[0].feelNoPain).toBeNull();
+    expect(load(withUnit({ stealth: 'yes' })).units[0].stealth).toBe(false);
   });
 });

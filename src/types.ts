@@ -1,5 +1,13 @@
-/** Defender keywords that weapon abilities can target. The array order is the display order. */
-export const DEFENDER_KEYWORDS = ['vehicle', 'monster', 'psyker', 'infantry', 'fly'] as const;
+/** The built-in keywords that weapon Anti-X can target. The array order is the display order. */
+export const ANTI_KEYWORDS = ['vehicle', 'monster', 'psyker', 'infantry', 'fly'] as const;
+export type AntiKeyword = (typeof ANTI_KEYWORDS)[number];
+
+/**
+ * The built-in keywords, available in every army and locked (they can't be renamed or deleted):
+ * the Anti-X ones, then keywords without logic of their own that units carry and ability
+ * conditions use. The array order is the display order.
+ */
+export const DEFENDER_KEYWORDS = [...ANTI_KEYWORDS, 'character', 'epicHero', 'walker', 'smoke', 'explosives'] as const;
 export type DefenderKeyword = (typeof DEFENDER_KEYWORDS)[number];
 
 export const KEYWORD_NAMES: Record<DefenderKeyword, string> = {
@@ -8,7 +16,26 @@ export const KEYWORD_NAMES: Record<DefenderKeyword, string> = {
   psyker: 'Psyker',
   infantry: 'Infantry',
   fly: 'Fly',
+  character: 'Character',
+  epicHero: 'Epic Hero',
+  walker: 'Walker',
+  smoke: 'Smoke',
+  explosives: 'Explosives',
 };
+
+/**
+ * A keyword the user defined ("Gravis", "Terminator"), in one global list (not per army). Units
+ * can carry it and ability conditions can use it; weapon Anti-X can't (built-in keywords only).
+ */
+export interface CustomKeyword {
+  /** From uid('keyword'), so it never equals a built-in key. */
+  id: string;
+  /** 1–40 characters, unique (case-insensitive) and not the name of a built-in keyword. */
+  name: string;
+}
+
+/** A keyword in an ability condition or a context: a built-in key ('vehicle', …) or the id of a CustomKeyword. */
+export type KeywordRef = string;
 
 /**
  * Weapon abilities that change the attack sequence. A critical hit / wound is an
@@ -32,7 +59,7 @@ export interface WeaponAbilities {
    * Anti-X Y+: Y (2–6) per keyword X. Against a target with keyword X, an unmodified wound
    * roll of Y+ is a critical wound (it always wounds). E.g. `{ vehicle: 4, monster: 4 }`.
    */
-  anti: Partial<Record<DefenderKeyword, number>>;
+  anti: Partial<Record<AntiKeyword, number>>;
   /**
    * Rapid Fire X: X extra attacks per model while the target is within half range
    * (`AttackConditions.halfRange`), as a dice expression rolled per attacking model; null for none.
@@ -262,7 +289,20 @@ export interface DefenderProfile {
   wounds: number;
   /** Keywords of the unit (Vehicle, Monster, …), in DEFENDER_KEYWORDS order without duplicates. */
   keywords: DefenderKeyword[];
+  /**
+   * Core ability Stealth: the unit always has the benefit of cover, so ranged attacks against it
+   * get -1 to the hit roll (summed with the attacker's hit modifiers, capped at -1 / +1).
+   */
+  stealth: boolean;
+  /**
+   * Core ability Feel No Pain X+: X (2–6), or null for none. Every wound the unit would lose
+   * (from damage or a mortal wound) is rolled for, and on X+ it is not lost.
+   */
+  feelNoPain: number | null;
 }
+
+/** The values Feel No Pain X+ can take. */
+export const FEEL_NO_PAIN_VALUES = [2, 3, 4, 5, 6] as const;
 
 /** When an ability applies to a weapon's attacks. */
 export interface AbilityCondition {
@@ -276,8 +316,14 @@ export interface AbilityCondition {
   conditions: (keyof AttackConditions)[];
   /** Only weapons of this type, or any weapon. */
   weaponType: WeaponType | 'any';
-  /** Only against a target with this keyword ("+1 to wound against Monsters"), or any target. */
-  targetKeyword: DefenderKeyword | null;
+  /** Only against a target with this keyword ("+1 to wound against Monsters"), built-in or custom, or any target. */
+  targetKeyword: KeywordRef | null;
+  /**
+   * Only for units with any of these keywords ("Gravis units get +1 to hit"), built-in or custom;
+   * [] for every unit. An attacking unit counts with its attached leader's keywords; a defensive
+   * ability checks the defending unit. A rule whose keywords the unit lacks is left out.
+   */
+  unitKeywords: KeywordRef[];
 }
 
 /** The characteristics an ability can raise with +X. */
@@ -357,7 +403,7 @@ export interface Army {
   detachments: Detachment[];
 }
 
-/** The defensive stat line of a unit: a DefenderProfile without the model count. */
+/** The defensive stat line of a unit (with its core abilities): a DefenderProfile without the model count. */
 export type UnitStats = Omit<DefenderProfile, 'models'>;
 
 /**
@@ -370,6 +416,11 @@ export interface Unit extends UnitStats {
   name: string;
   /** The army the unit belongs to, or null for "No army". */
   armyId: string | null;
+  /**
+   * The ids of the user's own keywords the unit has (CustomKeyword), in the keyword list's order.
+   * `keywords` holds the built-in ones, which are all the engine and Anti-X know.
+   */
+  customKeywords: string[];
   weapons: StoredWeapon[];
   /** The unit's own abilities, and (appliesTo 'ledUnit') those it gives the unit it leads. */
   abilities: UnitAbility[];

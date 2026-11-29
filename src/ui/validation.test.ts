@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { noAbilities, type AbilityEffect, type Army, type Unit, type UnitAbility, type WeaponStats } from '../types';
-import { abilityValueError, antiValueError, detachmentError, validateAbilities, validateAbility, validateArmy, validateAttackerModels, validateLoadoutRow, validateUnit, validateWeaponStats } from './validation';
+import { abilityValueError, antiValueError, detachmentError, keywordNameError, validateAbilities, validateAbility, validateArmy, validateAttackerModels, validateLoadoutRow, validateUnit, validateWeaponStats } from './validation';
 
 const stats: WeaponStats = { name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() };
 
@@ -82,11 +82,17 @@ describe('validateWeaponStats', () => {
 });
 
 describe('validateUnit', () => {
-  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: ['infantry'], weapons: [{ ...stats, id: 'w1' }], abilities: [] };
+  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: ['infantry'], stealth: false, feelNoPain: null, customKeywords: [], weapons: [{ ...stats, id: 'w1' }], abilities: [] };
 
   it('accepts a valid unit, also one without weapons', () => {
     expect(validateUnit(unit)).toEqual({});
     expect(validateUnit({ ...unit, weapons: [], save: 7, invuln: 4, toughness: 20, wounds: 40 })).toEqual({});
+    expect(validateUnit({ ...unit, stealth: true, feelNoPain: 2 })).toEqual({});
+  });
+
+  it('flags a Feel No Pain other than 2+ to 6+', () => {
+    expect(validateUnit({ ...unit, feelNoPain: 1 }).feelNoPain).toBe('Feel No Pain must be between 2 and 6');
+    expect(validateUnit({ ...unit, feelNoPain: 7 }).feelNoPain).toBe('Feel No Pain must be between 2 and 6');
   });
 
   it('requires a name of at most 40 characters', () => {
@@ -137,13 +143,13 @@ describe('validateLoadoutRow', () => {
 });
 
 describe('validateAbility', () => {
-  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], weapons: [], abilities: [] };
+  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], stealth: false, feelNoPain: null, customKeywords: [], weapons: [], abilities: [] };
   const ability = (overrides: Partial<UnitAbility> = {}): UnitAbility => ({
     id: 'a1',
     name: 'Shock Assault',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null },
+    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }],
     ...overrides,
   });
@@ -217,7 +223,7 @@ describe('validateArmy', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null },
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects,
   });
   const army = (overrides: Partial<Army> = {}): Army => ({
@@ -253,5 +259,42 @@ describe('validateArmy', () => {
     expect(validateArmy(army({ detachments: [one('Gladius', [rule('A'), rule('a')])] })).detachments).toMatch(/Two abilities are named/);
     // The same detachment name in another army is fine.
     expect(detachmentError(one('Gladius'), ['Firestorm'])).toBeUndefined();
+  });
+});
+
+describe('keywords', () => {
+  const keywords = [
+    { id: 'k-gravis', name: 'Gravis' },
+    { id: 'k-term', name: 'Terminator' },
+  ];
+  const ability = (when: Partial<UnitAbility['when']>): UnitAbility => ({
+    id: 'a1',
+    name: 'Gravis strike',
+    description: '',
+    appliesTo: 'unit',
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
+    effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
+  });
+
+  it('checks the name of a keyword: required, at most 40 characters, not built in, unique', () => {
+    expect(keywordNameError('Centurion', keywords)).toBeUndefined();
+    expect(keywordNameError('  ', keywords)).toBe('Name is required');
+    expect(keywordNameError('x'.repeat(41), keywords)).toMatch(/at most 40/);
+    expect(keywordNameError(' monster ', keywords)).toBe('Monster is a built-in keyword');
+    expect(keywordNameError('GRAVIS', keywords)).toBe('Another keyword already has this name');
+    // Renaming a keyword may keep its own name (in another case).
+    expect(keywordNameError('GRAVIS', keywords, 'k-gravis')).toBeUndefined();
+  });
+
+  it('flags keywords in a condition that no longer exist, only when the known ids are given', () => {
+    const ids = keywords.map((k) => k.id);
+    expect(validateAbility(ability({ unitKeywords: ['k-gravis', 'vehicle'], targetKeyword: 'k-term' }), [], ids)).toEqual({});
+    expect(validateAbility(ability({ unitKeywords: ['k-gone'] }), [], ids).when).toBe('Uses a keyword that no longer exists');
+    expect(validateAbility(ability({ targetKeyword: 'k-gone' }), [], ids).when).toBe('Uses a keyword that no longer exists');
+    expect(validateAbility(ability({ targetKeyword: 'k-gone' }))).toEqual({});
+    expect(validateAbilities([ability({ targetKeyword: 'k-gone' })], ids)).toMatch(/^Gravis strike: Uses a keyword/);
+    const army: Army = { id: 'sm', name: 'Space Marines', abilities: [], detachments: [{ id: 'd1', name: 'Gladius', abilities: [ability({ unitKeywords: ['k-gone'] })] }] };
+    expect(validateArmy(army, [], ids).detachments).toMatch(/no longer exists/);
+    expect(validateArmy(army)).toEqual({});
   });
 });

@@ -1,6 +1,7 @@
 import { maxValue, tryParseDice } from '../engine/dice';
 import { activeAbilities, parseAntiValue } from '../state/abilities';
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, type AbilityEffect, type Army, type DefenderProfile, type Detachment,type Unit, type UnitAbility, type WeaponAbilities, type WeaponStats } from '../types';
+import { builtinKeywordByName, isBuiltinKeyword } from '../state/keywords';
+import { ANTI_KEYWORDS, KEYWORD_NAMES, type AbilityEffect, type Army, type CustomKeyword, type DefenderProfile, type Detachment, type Unit, type UnitAbility, type WeaponAbilities, type WeaponStats } from '../types';
 
 export type FieldErrors<T> = Partial<Record<keyof T, string>>;
 
@@ -61,7 +62,7 @@ function abilityError(a: WeaponAbilities): string | undefined {
 
 /** Y of every Anti-X Y+ must be a whole number 2–6 (it can come out of range from storage or an import). */
 function antiError(a: WeaponAbilities): string | undefined {
-  for (const keyword of DEFENDER_KEYWORDS) {
+  for (const keyword of ANTI_KEYWORDS) {
     const y = a.anti[keyword];
     if (y !== undefined && !(Number.isInteger(y) && y >= 2 && y <= 6)) return `Anti-${KEYWORD_NAMES[keyword]}: Y must be between 2+ and 6+`;
   }
@@ -111,6 +112,11 @@ export function validateAttackerModels(models: number): string | undefined {
   return intInRange(models, LIMITS.attackerModels, 'Models');
 }
 
+/** Feel No Pain X+: none, or a whole number 2–6. */
+function feelNoPainError(x: number | null): string | undefined {
+  return x === null ? undefined : intInRange(x, { min: 2, max: 6 }, 'Feel No Pain');
+}
+
 export function validateDefender(d: DefenderProfile): FieldErrors<DefenderProfile> {
   const errors: FieldErrors<DefenderProfile> = {
     models: intInRange(d.models, LIMITS.defenderModels, 'Models'),
@@ -118,6 +124,7 @@ export function validateDefender(d: DefenderProfile): FieldErrors<DefenderProfil
     save: intInRange(d.save, { min: 2, max: 7 }, 'Save'),
     invuln: d.invuln === null ? undefined : intInRange(d.invuln, { min: 2, max: 6 }, 'Invulnerable save'),
     wounds: intInRange(d.wounds, LIMITS.wounds, 'Wounds'),
+    feelNoPain: feelNoPainError(d.feelNoPain),
   };
   // On models: the unit's stats come from the Units tab, its size is what the main page sets.
   if (!errors.models && !errors.wounds && d.models * d.wounds > MAX_DEFENDER_WOUND_POOL) {
@@ -130,8 +137,9 @@ export function validateDefender(d: DefenderProfile): FieldErrors<DefenderProfil
  * A unit: name (required, at most 40 characters, not in `takenNames`: the names of the other
  * units in the same army), the stat line (same limits as the defender, without models) and its
  * weapons (each valid, no two with the same name). Weapon errors are joined into `weapons`.
+ * With `keywordIds` (the ids of the user's keywords) its abilities may only use known keywords.
  */
-export function validateUnit(u: Unit, takenNames: readonly string[] = []): FieldErrors<Unit> {
+export function validateUnit(u: Unit, takenNames: readonly string[] = [], keywordIds?: readonly string[]): FieldErrors<Unit> {
   const name = u.name.trim();
   const key = name.toLowerCase();
   const errors: FieldErrors<Unit> = {
@@ -147,8 +155,9 @@ export function validateUnit(u: Unit, takenNames: readonly string[] = []): Field
     save: intInRange(u.save, { min: 2, max: 7 }, 'Save'),
     invuln: u.invuln === null ? undefined : intInRange(u.invuln, { min: 2, max: 6 }, 'Invulnerable save'),
     wounds: intInRange(u.wounds, LIMITS.wounds, 'Wounds'),
+    feelNoPain: feelNoPainError(u.feelNoPain),
     weapons: unitWeaponsError(u.weapons),
-    abilities: validateAbilities(u.abilities),
+    abilities: validateAbilities(u.abilities, keywordIds),
   };
   return prune(errors);
 }
@@ -159,8 +168,13 @@ export const MAX_EFFECTS = 10;
 /** Longest ability description (the rule text, with markup). */
 export const MAX_DESCRIPTION = 2000;
 
-/** The errors of a unit or army ability: its name, its description and its effects (first problem). */
-export function validateAbility(a: UnitAbility, takenNames: readonly string[] = []): FieldErrors<UnitAbility> {
+/**
+ * The errors of a unit or army ability: its name, its description, its condition and its effects
+ * (first problem). With `keywordIds` (the ids of the user's keywords), a keyword in the condition
+ * that is neither built in nor one of them is flagged: it can never match, so the rule would
+ * silently never apply. Without them keywords aren't checked (as in a share file, which holds names).
+ */
+export function validateAbility(a: UnitAbility, takenNames: readonly string[] = [], keywordIds?: readonly string[]): FieldErrors<UnitAbility> {
   const name = a.name.trim();
   const key = name.toLowerCase();
   const errors: FieldErrors<UnitAbility> = {
@@ -173,6 +187,7 @@ export function validateAbility(a: UnitAbility, takenNames: readonly string[] = 
             ? 'Another ability here already has this name'
             : undefined,
     description: a.description.length > MAX_DESCRIPTION ? `Description must be at most ${MAX_DESCRIPTION} characters` : undefined,
+    when: keywordIds && usesUnknownKeyword(a, keywordIds) ? 'Uses a keyword that no longer exists' : undefined,
     effects:
       a.effects.length === 0
         ? 'Add at least one effect'
@@ -181,6 +196,27 @@ export function validateAbility(a: UnitAbility, takenNames: readonly string[] = 
           : a.effects.map(effectError).find((e) => e !== undefined),
   };
   return prune(errors);
+}
+
+/** Whether `a`'s condition refers to a keyword that is neither built in nor in `keywordIds`. */
+function usesUnknownKeyword(a: UnitAbility, keywordIds: readonly string[]): boolean {
+  const known = (ref: string) => isBuiltinKeyword(ref) || keywordIds.includes(ref);
+  return (a.when.targetKeyword !== null && !known(a.when.targetKeyword)) || a.when.unitKeywords.some((ref) => !known(ref));
+}
+
+/**
+ * The problem with the name of a keyword of the user's own: required, at most 40 characters, not
+ * the name of a built-in keyword and not the name of another keyword in `keywords` (case-insensitive;
+ * `exceptId` is the keyword being renamed).
+ */
+export function keywordNameError(value: string, keywords: readonly CustomKeyword[], exceptId?: string): string | undefined {
+  const name = value.trim();
+  const key = name.toLowerCase();
+  if (name === '') return 'Name is required';
+  if (name.length > MAX_WEAPON_NAME) return `Name must be at most ${MAX_WEAPON_NAME} characters`;
+  const builtin = builtinKeywordByName(name);
+  if (builtin) return `${KEYWORD_NAMES[builtin]} is a built-in keyword`;
+  return keywords.some((k) => k.id !== exceptId && k.name.trim().toLowerCase() === key) ? 'Another keyword already has this name' : undefined;
 }
 
 /** The problem with one effect, or undefined. */
@@ -214,11 +250,14 @@ function mortalWoundsError(on: number, perSuccess: string): string | undefined {
   return maxValue(parsed) > max ? `Mortal wounds per success can roll at most ${max}` : undefined;
 }
 
-/** The first problem with a list of abilities (a unit's or an army's): an invalid ability, or two with the same name. */
-export function validateAbilities(abilities: readonly UnitAbility[]): string | undefined {
+/**
+ * The first problem with a list of abilities (a unit's or an army's): an invalid ability, or two
+ * with the same name. `keywordIds` as for validateAbility.
+ */
+export function validateAbilities(abilities: readonly UnitAbility[], keywordIds?: readonly string[]): string | undefined {
   const seen = new Set<string>();
   for (const a of abilities) {
-    const problems = Object.values(validateAbility(a));
+    const problems = Object.values(validateAbility(a, [], keywordIds));
     if (problems.length > 0) return `${a.name.trim() || 'Unnamed ability'}: ${problems.join(' · ')}`;
     const key = a.name.trim().toLowerCase();
     if (seen.has(key)) return `Two abilities are named "${a.name.trim()}"`;
@@ -241,28 +280,29 @@ export function detachmentNameError(name: string, takenNames: readonly string[] 
   return nameError(name, takenNames, 'Another detachment of this army already has this name');
 }
 
-/** The first problem with a detachment: its name (detachmentNameError), then its rules (validateAbilities). */
-export function detachmentError(d: Detachment, takenNames: readonly string[] = []): string | undefined {
-  return detachmentNameError(d.name, takenNames) ?? validateAbilities(d.abilities);
+/** The first problem with a detachment: its name (detachmentNameError), then its rules (validateAbilities, with `keywordIds`). */
+export function detachmentError(d: Detachment, takenNames: readonly string[] = [], keywordIds?: readonly string[]): string | undefined {
+  return detachmentNameError(d.name, takenNames) ?? validateAbilities(d.abilities, keywordIds);
 }
 
 /**
  * An army: name (required, at most 40 characters, not in `takenNames`: the names of the other
  * armies), its army rules (validateAbilities) and its detachments (each named, unique within the
- * army and with valid rules; the first problem, prefixed with the detachment's name).
+ * army and with valid rules; the first problem, prefixed with the detachment's name). `keywordIds`
+ * as for validateAbility.
  */
-export function validateArmy(army: Army, takenNames: readonly string[] = []): FieldErrors<Army> {
+export function validateArmy(army: Army, takenNames: readonly string[] = [], keywordIds?: readonly string[]): FieldErrors<Army> {
   let detachments: string | undefined;
   const seen: string[] = [];
   for (const d of army.detachments) {
-    const problem = detachmentError(d, seen);
+    const problem = detachmentError(d, seen, keywordIds);
     if (problem) {
       detachments = `Detachment ${d.name.trim() || 'without a name'}: ${problem}`;
       break;
     }
     seen.push(d.name);
   }
-  const rules = validateAbilities(army.abilities);
+  const rules = validateAbilities(army.abilities, keywordIds);
   return prune<Army>({
     name: nameError(army.name, takenNames, 'Another army already has this name'),
     abilities: rules ? `Army rules: ${rules}` : undefined,

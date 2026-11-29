@@ -1,4 +1,5 @@
-import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type DefenderSelection, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
+import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderProfile, type DefenderSelection, type KeywordRef, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
+import { keywordRefs } from './keywords';
 import { byName, pickStats } from './presets';
 import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext } from './unitAbilities';
 
@@ -130,8 +131,8 @@ export interface LoadoutAbilities {
   abilities: readonly UnitAbility[];
   /** The ids of the abilities switched on by hand. */
   toggles: readonly string[];
-  /** The defender's keywords, or null without a defender. */
-  keywords: readonly DefenderKeyword[] | null;
+  /** The defender's keywords, built-in and custom (keywordRefs), or null without a defender. */
+  keywords: readonly KeywordRef[] | null;
   /** The Settings thresholds for "Re-roll damage" (the defaults when left out). */
   damageRerolls?: DamageRerollThresholds;
   /**
@@ -143,7 +144,7 @@ export interface LoadoutAbilities {
 
 /** The context for the defender's abilities: the same toggles and conditions, with the attacker as their "target". */
 export function defenseContext(ctx: AbilityContext, attacker: Unit): AbilityContext {
-  return { ...ctx, keywords: attacker.keywords };
+  return { ...ctx, keywords: keywordRefs(attacker) };
 }
 
 /**
@@ -171,7 +172,16 @@ export function resolveLoadout(unit: Unit, rows: readonly LoadoutRow[], conditio
 
 /** The engine's defender: the unit's stat line with `models` models. Shares no arrays with the unit. */
 export function defenderOf(unit: Unit, models: number): DefenderProfile {
-  return { models, toughness: unit.toughness, save: unit.save, invuln: unit.invuln, wounds: unit.wounds, keywords: [...unit.keywords] };
+  return {
+    models,
+    toughness: unit.toughness,
+    save: unit.save,
+    invuln: unit.invuln,
+    wounds: unit.wounds,
+    keywords: [...unit.keywords],
+    stealth: unit.stealth,
+    feelNoPain: unit.feelNoPain,
+  };
 }
 
 /**

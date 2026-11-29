@@ -9,12 +9,15 @@ const blade = (): StoredWeapon => ({ id: 'w-blade', name: 'Hellblade', type: 'ra
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
   name: 'Intercessors',
+  customKeywords: [],
   armyId: 'sm',
   toughness: 4,
   save: 3,
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [bolt(), pistol()],
   abilities: [],
   ...overrides,
@@ -71,6 +74,13 @@ describe('parseShareText', () => {
     expect(data.units).toHaveLength(3);
     expect(data.units[1]).toMatchObject({ name: 'Bloodletters', army: 'Chaos Daemons', save: 7, invuln: 5, wounds: 1, keywords: ['infantry'] });
     expect(data.units[1].weapons[0].abilities).toEqual(blade().abilities);
+  });
+
+  it('round trips the core abilities, and reads older files without them', () => {
+    const source = sourceState();
+    source.units[1] = { ...source.units[1], stealth: true, feelNoPain: 5 };
+    expect(roundTrip(source).units[1]).toMatchObject({ stealth: true, feelNoPain: 5 });
+    expect(roundTrip().units[1]).toMatchObject({ stealth: false, feelNoPain: null });
   });
 
   it('gives clear errors', () => {
@@ -143,6 +153,8 @@ describe('planImport', () => {
     expect(sameUnitContent(a, unit({ weapons: [{ ...bolt(), ap: -2 }, pistol()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ weapons: [pistol(), bolt()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ keywords: [] }))).toBe(false);
+    expect(sameUnitContent(a, unit({ stealth: true }))).toBe(false);
+    expect(sameUnitContent(a, unit({ feelNoPain: 6 }))).toBe(false);
   });
 });
 
@@ -152,7 +164,7 @@ describe('applyImport', () => {
     target.armies.push({ id: 'mine', name: 'space marines', abilities: [], detachments: [] });
     const data = roundTrip();
     const summary = applyImport(data, planImport(data, target), target, 'rename');
-    expect(summary).toEqual({ added: 3, renamed: 0, replaced: 0, armies: 1, armyRules: 0, detachments: 0 });
+    expect(summary).toEqual({ added: 3, renamed: 0, replaced: 0, armies: 1, armyRules: 0, detachments: 0, keywords: 0 });
     expect(target.armies.map((a) => a.name)).toEqual(['space marines', 'Chaos Daemons']);
     const [sm, cd, dummy] = target.units;
     expect(sm.armyId).toBe('mine');
@@ -168,7 +180,7 @@ describe('applyImport', () => {
     const data = roundTrip();
     data.units.push({ ...data.units[0], toughness: 5 }, { ...data.units[0], name: 'Broken', wounds: 0 });
     const summary = applyImport(data, planImport(data, target), target, 'rename');
-    expect(summary).toEqual({ added: 0, renamed: 1, replaced: 0, armies: 0, armyRules: 0, detachments: 0 });
+    expect(summary).toEqual({ added: 0, renamed: 1, replaced: 0, armies: 0, armyRules: 0, detachments: 0, keywords: 0 });
     expect(target.units.map((u) => u.name)).toEqual(['Intercessors', 'Bloodletters', 'Test dummy', 'Intercessors (2)']);
     expect(target.units[3]).toMatchObject({ armyId: 'sm', toughness: 5 });
   });
@@ -178,7 +190,7 @@ describe('applyImport', () => {
     const data = roundTrip(sourceState(), ['u1']);
     data.units[0] = { ...data.units[0], name: 'INTERCESSORS', toughness: 5, weapons: [data.units[0].weapons[0], { ...data.units[0].weapons[1], name: 'Plasma pistol' }] };
     const summary = applyImport(data, planImport(data, target), target, 'replace');
-    expect(summary).toEqual({ added: 0, renamed: 0, replaced: 1, armies: 0, armyRules: 0, detachments: 0 });
+    expect(summary).toEqual({ added: 0, renamed: 0, replaced: 1, armies: 0, armyRules: 0, detachments: 0, keywords: 0 });
     const replaced = target.units[0];
     // The saved name and army stay; the stats and weapons come from the file.
     expect(replaced).toMatchObject({ id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 5 });
@@ -194,7 +206,7 @@ describe('applyImport', () => {
     const target = emptyState();
     const data = roundTrip();
     const items = planImport(data, target).filter((i) => i.name === 'Test dummy');
-    expect(applyImport(data, items, target, 'rename')).toEqual({ added: 1, renamed: 0, replaced: 0, armies: 0, armyRules: 0, detachments: 0 });
+    expect(applyImport(data, items, target, 'rename')).toEqual({ added: 1, renamed: 0, replaced: 0, armies: 0, armyRules: 0, detachments: 0, keywords: 0 });
     expect(target.units.map((u) => u.name)).toEqual(['Test dummy']);
     expect(target.armies).toEqual([]);
   });
@@ -261,8 +273,8 @@ describe('uniqueName', () => {
 });
 
 describe('abilities and army rules', () => {
-  const oath = (): UnitAbility => ({ id: 'a-oath', name: 'Oath', description: '', appliesTo: 'unit', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] });
-  const shock = (): UnitAbility => ({ id: 'a-shock', name: 'Shock Assault', description: 'Charge!', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] });
+  const oath = (): UnitAbility => ({ id: 'a-oath', name: 'Oath', description: '', appliesTo: 'unit', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] });
+  const shock = (): UnitAbility => ({ id: 'a-shock', name: 'Shock Assault', description: 'Charge!', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] });
   const content = ({ id: _, ...rest }: UnitAbility) => rest;
 
   const withAbilities = (): ShareState => {
@@ -330,7 +342,7 @@ describe('detachments in files', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null },
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'roll', roll: 'hit', amount }],
   });
   const withDetachments = (): ShareState => {
@@ -426,5 +438,120 @@ describe('detachments in files', () => {
     const target = emptyState();
     expect(applyImport(parsed.data, planImport(parsed.data, target), target, 'rename')).toMatchObject({ armies: 1, detachments: 0 });
     expect(target.armies[0].detachments).toEqual([]);
+  });
+});
+
+describe('keywords of the user’s own in files', () => {
+  const gravisRule = (): UnitAbility => ({
+    id: 'a-gravis',
+    name: 'Gravis strike',
+    description: '',
+    appliesTo: 'unit',
+    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: ['k-gravis', 'vehicle'] },
+    effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
+  });
+  const withKeywords = (): ShareState => {
+    const state = sourceState();
+    state.keywords = [
+      { id: 'k-gravis', name: 'Gravis' },
+      { id: 'k-term', name: 'Terminator' },
+    ];
+    state.units[0].customKeywords = ['k-term', 'k-gravis'];
+    state.units[0].abilities = [gravisRule()];
+    state.armies[0].detachments = [{ id: 'd-gladius', name: 'Gladius', abilities: [gravisRule()] }];
+    return state;
+  };
+
+  it('writes custom keywords by name and built-in ones by key', () => {
+    const exported = buildShareFile(withKeywords(), ['u1', 'u2']);
+    expect(exported.units[0].customKeywords).toEqual(['Gravis', 'Terminator']);
+    expect(exported.units[0].abilities[0].when).toMatchObject({ unitKeywords: ['Gravis', 'vehicle'], targetKeyword: 'Terminator' });
+    expect(exported.armies[0].detachments?.[0].abilities[0].when.unitKeywords).toEqual(['Gravis', 'vehicle']);
+    // Units without keywords of their own leave the field out.
+    expect('customKeywords' in exported.units[1]).toBe(false);
+    expect(JSON.stringify(exported)).not.toContain('k-gravis');
+  });
+
+  it('creates the missing keywords on import and links units and rules to them', () => {
+    const data = roundTrip(withKeywords(), ['u1']);
+    const target = emptyState();
+    const summary = applyImport(data, planImport(data, target), target, 'rename');
+    expect(summary.keywords).toBe(2);
+    expect(target.keywords?.map((k) => k.name)).toEqual(['Gravis', 'Terminator']);
+    const [gravis, terminator] = target.keywords!;
+    const unit = target.units[0];
+    expect(unit.customKeywords).toEqual([gravis.id, terminator.id]);
+    expect(unit.abilities[0].when).toMatchObject({ unitKeywords: [gravis.id, 'vehicle'], targetKeyword: terminator.id });
+    expect(target.armies[0].detachments[0].abilities[0].when.unitKeywords).toEqual([gravis.id, 'vehicle']);
+  });
+
+  it('matches existing keywords by name, ignoring case', () => {
+    const data = roundTrip(withKeywords(), ['u1']);
+    const target = emptyState();
+    target.keywords = [{ id: 'mine', name: 'GRAVIS' }];
+    const summary = applyImport(data, planImport(data, target), target, 'rename');
+    expect(summary.keywords).toBe(1);
+    expect(target.keywords.map((k) => k.name)).toEqual(['GRAVIS', 'Terminator']);
+    expect(target.units[0].customKeywords[0]).toBe('mine');
+    expect(target.units[0].abilities[0].when.unitKeywords).toEqual(['mine', 'vehicle']);
+  });
+
+  it('compares units by keyword name, whatever the ids', () => {
+    const data = roundTrip(withKeywords(), ['u1']);
+    expect(planImport(data, withKeywords())[0].status).toBe('duplicate');
+    // Another browser: same names, other ids, other case.
+    const other = withKeywords();
+    other.keywords = [
+      { id: 'x1', name: 'gravis' },
+      { id: 'x2', name: 'Terminator' },
+    ];
+    other.units[0].customKeywords = ['x1', 'x2'];
+    other.units[0].abilities[0].when = { ...other.units[0].abilities[0].when, unitKeywords: ['x1', 'vehicle'], targetKeyword: 'x2' };
+    expect(planImport(data, other)[0].status).toBe('duplicate');
+    // A keyword fewer is a change.
+    other.units[0].customKeywords = ['x1'];
+    expect(planImport(data, other)[0].status).toBe('conflict');
+    expect(sameUnitContent({ ...unit(), customKeywords: ['A'] }, { ...unit(), customKeywords: ['A'] })).toBe(true);
+    expect(sameUnitContent({ ...unit(), customKeywords: ['A'] }, unit())).toBe(false);
+  });
+
+  it('replaces a conflicting unit with the file’s keywords', () => {
+    const data = roundTrip(withKeywords(), ['u1']);
+    const target = sourceState();
+    target.keywords = [];
+    applyImport(data, planImport(data, target), target, 'replace');
+    expect(target.units[0].id).toBe('u1');
+    expect(target.units[0].customKeywords.map((id) => target.keywords!.find((k) => k.id === id)?.name)).toEqual(['Gravis', 'Terminator']);
+  });
+
+  it('cleans keyword names on read and turns built-in names into built-in keywords', () => {
+    const parsed = parseShareText(
+      file([{ name: 'Odd', army: null, toughness: 4, save: 3, invuln: null, wounds: 1, keywords: [], customKeywords: [' Gravis ', 'gravis', '', 'Monster', 3], weapons: [] }]),
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.data.units[0].customKeywords).toEqual(['Gravis', 'Monster']);
+    const target = emptyState();
+    applyImport(parsed.data, planImport(parsed.data, target), target, 'rename');
+    expect(target.units[0].keywords).toEqual(['monster']);
+    expect(target.keywords?.map((k) => k.name)).toEqual(['Gravis']);
+  });
+
+  it('turns custom keywords of older files that are now built in (Epic Hero, Explosives) into the built-in ones', () => {
+    const parsed = parseShareText(
+      file([{ name: 'Hero', army: null, toughness: 4, save: 3, invuln: null, wounds: 5, keywords: ['infantry'], customKeywords: ['Epic Hero', 'explosives'], weapons: [] }]),
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    const target = emptyState();
+    expect(applyImport(parsed.data, planImport(parsed.data, target), target, 'rename').keywords).toBe(0);
+    expect(target.units[0].keywords).toEqual(['infantry', 'epicHero', 'explosives']);
+    expect(target.units[0].customKeywords).toEqual([]);
+  });
+
+  it('reads files without custom keywords (older exports)', () => {
+    const data = roundTrip();
+    expect(data.units.every((u) => u.customKeywords === undefined)).toBe(true);
+    const target = emptyState();
+    expect(applyImport(data, planImport(data, target), target, 'rename').keywords).toBe(0);
+    expect(target.units.every((u) => u.customKeywords.length === 0)).toBe(true);
   });
 });

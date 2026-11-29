@@ -1,6 +1,7 @@
+import { UNKNOWN_KEYWORD, isBuiltinKeyword, keywordNames, sortKeywordRefs } from '../state/keywords';
 import { BUILTIN_CONDITIONS, conditionSummary, copyAbility, emptyGrant, hasDefensiveEffect, isDefensiveOnly, newAbility, sortConditions } from '../state/unitAbilities';
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, WEAPON_TYPE_NAMES, type AbilityEffect, type AbilityTarget, type DefenderKeyword, type UnitAbility, type WeaponType } from '../types';
-import { h, select, setFieldError } from './dom';
+import { DEFENDER_KEYWORDS, KEYWORD_NAMES, WEAPON_TYPE_NAMES, type AbilityEffect, type AbilityTarget, type CustomKeyword, type KeywordRef, type UnitAbility, type WeaponType } from '../types';
+import { h, select, setFieldError, type Option, type OptionGroup } from './dom';
 import { openModal } from './modal';
 import { renderMarkup } from './markup';
 import { MAX_DESCRIPTION, MAX_EFFECTS, MAX_WEAPON_NAME, hasErrors, validateAbility } from './validation';
@@ -19,6 +20,8 @@ export interface AbilityModalOptions {
   scope: AbilityScope;
   /** Names the ability may not have (the other abilities of the same unit, army or detachment). */
   takenNames: readonly string[];
+  /** The user's own keywords, offered for the Units and Target conditions next to the built-in ones. */
+  keywords?: readonly CustomKeyword[];
 }
 
 /** The effect choices of the "Effect" dropdown, each a kind with its first field fixed. */
@@ -71,7 +74,9 @@ function segmented<T extends string>(name: string, legend: string, choices: { va
 /**
  * Create (no `initial`) or edit a unit ability, army rule or detachment rule in a modal: its name, an optional
  * description (with markup and a live preview), whom it helps (units only), when it applies
- * (switched on by hand, built-in conditions, weapon type, target keyword) and its effects. Resolves the saved ability, or null when cancelled.
+ * (unit keywords, switched on by hand, built-in conditions, weapon type, target keyword) and its
+ * effects. Resolves the saved ability, or null when cancelled. A keyword the condition uses that
+ * no longer exists shows as "Unknown keyword" (flagged by validation) so it can be removed.
  */
 export function openAbilityModal(initial: UnitAbility | undefined, options: AbilityModalOptions): Promise<UnitAbility | null> {
   const draft = initial ? copyAbility(initial) : newAbility();
@@ -80,6 +85,10 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
   const id = (name: string) => `ability-modal-${modalCounter}-${name}`;
   let nameInput: HTMLInputElement | undefined;
   const noun = abilityNoun(options.scope);
+  const keywords = options.keywords ?? [];
+  const keywordIds = keywords.map((k) => k.id);
+  const names = keywordNames(keywords);
+  const isKnown = (ref: KeywordRef) => isBuiltinKeyword(ref) || keywordIds.includes(ref);
 
   return openModal<UnitAbility | null>({
     title: initial ? `Edit ${noun}` : `New ${noun}`,
@@ -122,6 +131,27 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
       );
       const needs = h('fieldset', { class: 'toggle-group ability-needs' }, h('legend', {}, 'Needs (all must be on)'), h('div', { class: 'toggle-pills' }, toggle, ...builtins));
 
+      // "Unit has keyword": any of the ticked keywords; none ticked is every unit.
+      const unitChoices: KeywordRef[] = [...DEFENDER_KEYWORDS, ...keywordIds, ...draft.when.unitKeywords.filter((ref) => !isKnown(ref))];
+      const unitPills = unitChoices.map((ref, i) => {
+        const pill = togglePill(id(`unit-keyword-${i}`), names(ref), isKnown(ref) ? `Only for units with the ${names(ref)} keyword.` : 'This keyword no longer exists: untick it.', draft.when.unitKeywords.includes(ref), (on) => {
+          draft.when.unitKeywords = sortKeywordRefs(on ? [...draft.when.unitKeywords, ref] : draft.when.unitKeywords.filter((k) => k !== ref), keywords);
+        });
+        if (!isKnown(ref)) pill.classList.add('toggle-pill--unknown');
+        return pill;
+      });
+      const unitKeywords = h(
+        'fieldset',
+        { class: 'toggle-group ability-unit-keywords' },
+        h('legend', {}, 'Units (with any of these keywords)'),
+        h('div', { class: 'toggle-pills' }, ...unitPills),
+        h(
+          'p',
+          { class: 'modal-hint' },
+          `None ticked: every unit. An attached leader’s keywords count for its unit.${keywords.length === 0 ? ' Add keywords of your own, like Gravis, in the Keywords tab.' : ''}`,
+        ),
+      );
+
       const weaponType = segmented<WeaponType | 'any'>(
         id('weapon-type'),
         'Weapons',
@@ -132,9 +162,20 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
           validate();
         },
       );
-      const target = select({ id: id('target') }, [{ value: '', label: 'Any target' }, ...DEFENDER_KEYWORDS.map((k) => ({ value: k, label: KEYWORD_NAMES[k] }))], draft.when.targetKeyword ?? '');
+      const builtinOptions: Option[] = DEFENDER_KEYWORDS.map((k) => ({ value: k, label: KEYWORD_NAMES[k] }));
+      const targetOptions: (Option | OptionGroup)[] = [
+        { value: '', label: 'Any target' },
+        ...(keywords.length === 0
+          ? builtinOptions
+          : [
+              { group: 'Built-in', options: builtinOptions },
+              { group: 'Your keywords', options: keywords.map((k) => ({ value: k.id, label: k.name })) },
+            ]),
+        ...(draft.when.targetKeyword !== null && !isKnown(draft.when.targetKeyword) ? [{ value: draft.when.targetKeyword, label: UNKNOWN_KEYWORD }] : []),
+      ];
+      const target = select({ id: id('target') }, targetOptions, draft.when.targetKeyword ?? '');
       target.addEventListener('input', () => {
-        draft.when.targetKeyword = target.value === '' ? null : (target.value as DefenderKeyword);
+        draft.when.targetKeyword = target.value === '' ? null : target.value;
         validate();
       });
 
@@ -272,8 +313,8 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
         defenseNote.hidden = !hasDefensiveEffect(draft);
         defenseNote.textContent = draft.appliesTo === 'ledUnit'
           ? 'Defensive effects only work for this unit itself: the defender on the main page has no leader, so they don’t apply to the unit it leads.'
-          : `Defensive effects work on attacks against this unit while it is the defender${isDefensiveOnly(draft) ? '' : ' (and do nothing while it attacks)'}. Weapons then means the attacking weapon, Target the attacking unit.`;
-        const result = validateAbility(draft, options.takenNames);
+          : `Defensive effects work on attacks against this unit while it is the defender${isDefensiveOnly(draft) ? '' : ' (and do nothing while it attacks)'}. Weapons then means the attacking weapon, Target the attacking unit, and Units this unit.`;
+        const result = validateAbility(draft, options.takenNames, keywordIds);
         const nameError = nameTouched ? result.name : undefined;
         setFieldError(name, nameError);
         if (nameError) name.setAttribute('aria-describedby', errors.id);
@@ -282,7 +323,7 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
           .filter(([key]) => key !== 'name' || nameTouched)
           .map(([, message]) => message)
           .join(' · ');
-        const when = conditionSummary(draft.when);
+        const when = conditionSummary(draft.when, names);
         summary.textContent = when === '' ? 'Applies to every attack.' : `Applies when: ${when}.`;
         save.disabled = hasErrors(result);
         return result;
@@ -315,6 +356,7 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
           'section',
           { class: 'ability-section', 'aria-labelledby': id('when-title') },
           h('h3', { id: id('when-title') }, 'When'),
+          unitKeywords,
           needs,
           h('div', { class: 'ability-when-grid' }, weaponType, h('div', { class: 'field' }, h('label', { for: target.id }, 'Target'), target)),
           summary,

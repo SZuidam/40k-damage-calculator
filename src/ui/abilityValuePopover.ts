@@ -1,4 +1,4 @@
-import { h } from './dom';
+import { h, select, type Option } from './dom';
 
 export interface AbilityValuePopoverOptions {
   /** Positioned ancestor the panel is appended to (inside the weapon dialog, so it stays in its top layer). */
@@ -12,8 +12,13 @@ export interface AbilityValuePopoverOptions {
   initial: string;
   /** Example shown in the empty input. Default "e.g. D6+2". */
   placeholder?: string;
-  /** An error message for the typed value, or undefined when it is valid. */
-  validate: (value: string) => string | undefined;
+  /** An error message for the typed value, or undefined when it is valid. Default: every value is. */
+  validate?: (value: string) => string | undefined;
+  /**
+   * Pick the value from these in a dropdown instead of typing it ("Feel No Pain X+": 2+ … 6+).
+   * `initial` is the option picked when the pop-up opens (the first one when it matches none).
+   */
+  choices?: Option[];
 }
 
 const GAP = 6;
@@ -23,20 +28,25 @@ let popoverCounter = 0;
 let cancelOpen: (() => void) | null = null;
 
 /**
- * Ask for the X of an ability (or Y of Anti-X Y+) in a small pop-up next to `anchor`. Resolves the typed
- * value once confirmed (OK / Enter), or null when cancelled (Cancel, Esc, a click outside).
+ * Ask for the X of an ability (or Y of Anti-X Y+) in a small pop-up next to `anchor`, typed or (with
+ * `choices`) picked from a dropdown. Resolves the value once confirmed (OK / Enter), or null when
+ * cancelled (Cancel, Esc, a click outside).
  */
 export function openAbilityValuePopover(options: AbilityValuePopoverOptions): Promise<string | null> {
   cancelOpen?.();
-  const { container, anchor, title, initial, validate, placeBy = anchor, placeholder = 'e.g. D6+2' } = options;
+  const { container, anchor, title, initial, choices, validate = () => undefined, placeBy = anchor, placeholder = 'e.g. D6+2' } = options;
 
   return new Promise<string | null>((resolve) => {
     popoverCounter += 1;
     const inputId = `ability-popover-${popoverCounter}-input`;
     const errorId = `ability-popover-${popoverCounter}-error`;
 
-    const input = h('input', { id: inputId, type: 'text', value: initial, autocomplete: 'off', spellcheck: 'false', class: 'dice', placeholder });
+    const input = choices
+      ? select({ id: inputId, class: 'ability-popover-select' }, choices, initial)
+      : h('input', { id: inputId, type: 'text', value: initial, autocomplete: 'off', spellcheck: 'false', class: 'dice', placeholder });
     const error = h('p', { id: errorId, class: 'ability-popover-error', 'aria-live': 'polite' });
+    // A dropdown only offers valid values: no error line to keep room for.
+    error.hidden = choices !== undefined;
     const ok = h('button', { type: 'button', class: 'button primary' }, 'OK');
     const cancel = h('button', { type: 'button', class: 'button secondary' }, 'Cancel');
     const panel = h(
@@ -85,7 +95,7 @@ export function openAbilityValuePopover(options: AbilityValuePopoverOptions): Pr
       if (!(event.target instanceof Node) || !panel.contains(event.target)) close(null);
     };
 
-    input.addEventListener('input', () => {
+    input.addEventListener(choices ? 'change' : 'input', () => {
       touched = true;
       check();
     });
@@ -111,7 +121,7 @@ export function openAbilityValuePopover(options: AbilityValuePopoverOptions): Pr
     document.addEventListener('pointerdown', onPointerDown, true);
     cancelOpen = () => close(null);
     input.focus();
-    input.select();
+    if (input instanceof HTMLInputElement) input.select();
   });
 }
 

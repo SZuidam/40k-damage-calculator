@@ -1,5 +1,6 @@
+import { builtinKeywordNames, type KeywordNames } from '../state/keywords';
 import { abilityNeeds, abilitySummary, conditionName, isDefensiveEffect, isUnitLevelOnly, type AbilityContext, type AbilityOrigin, type SourcedAbility } from '../state/unitAbilities';
-import { KEYWORD_NAMES, WEAPON_TYPE_NAMES, type WeaponType } from '../types';
+import { WEAPON_TYPE_NAMES, type WeaponType } from '../types';
 import { h } from './dom';
 import { markupToText } from './markup';
 
@@ -26,14 +27,21 @@ export interface DefenseStatus {
  * doesn't need a weapon: it is rolled for the unit. With `defense` it is one of the defender's
  * abilities: its "target" is the attacking unit, and an ability whose defensive effects all need
  * S > T also needs a ticked weapon of its type with a Strength above the defender's Toughness.
+ * `names` names the keywords ("Needs a Gravis target").
  */
-export function abilityStatus(sourced: SourcedAbility, carriedTypes: readonly WeaponType[], ctx: AbilityContext, defense?: DefenseStatus): AbilityStatus {
+export function abilityStatus(
+  sourced: SourcedAbility,
+  carriedTypes: readonly WeaponType[],
+  ctx: AbilityContext,
+  defense?: DefenseStatus,
+  names: KeywordNames = builtinKeywordNames,
+): AbilityStatus {
   const { ability } = sourced;
   const { when } = ability;
   const needs = abilityNeeds(ability, null, ctx);
   if (needs.toggle) return { active: false, reason: 'Switched off' };
   if (needs.conditions.length > 0) return { active: false, reason: `Needs: ${needs.conditions.map(conditionName).join(', ')}` };
-  if (needs.targetKeyword && when.targetKeyword !== null) return { active: false, reason: `Needs a ${KEYWORD_NAMES[when.targetKeyword]} ${defense ? 'attacker' : 'target'}` };
+  if (needs.targetKeyword && when.targetKeyword !== null) return { active: false, reason: `Needs a ${names(when.targetKeyword)} ${defense ? 'attacker' : 'target'}` };
   if (!defense && isUnitLevelOnly(ability)) return { active: true, reason: '' };
   if (when.weaponType !== 'any' && !carriedTypes.includes(when.weaponType)) return { active: false, reason: `No ${WEAPON_TYPE_NAMES[when.weaponType].toLowerCase()} weapon ticked` };
   if (when.weaponType === 'any' && carriedTypes.length === 0) return { active: false, reason: 'No weapon ticked' };
@@ -68,6 +76,8 @@ export interface AbilitiesLineOptions {
   onToggle: () => void;
   /** Whose abilities: the attack's (the default) or the defender's; sets the ids and labels. */
   side?: 'attack' | 'defense';
+  /** Names the keywords in summaries and reasons (built-in ones only without it). */
+  names?: KeywordNames;
 }
 
 export interface AbilitiesLine {
@@ -87,6 +97,7 @@ export interface AbilitiesLine {
  */
 export function renderAbilitiesLine(container: HTMLElement, options: AbilitiesLineOptions): AbilitiesLine {
   const { toggles } = options;
+  const names = options.names ?? builtinKeywordNames;
   const defenseSide = options.side === 'defense';
   // The same unit can attack and defend: its toggle then shows on both lines, each with its own element id.
   const idPrefix = defenseSide ? 'defense-ability-toggle' : 'ability-toggle';
@@ -129,10 +140,10 @@ export function renderAbilitiesLine(container: HTMLElement, options: AbilitiesLi
       const focused = document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement) ? document.activeElement.id : null;
       list.replaceChildren(
         ...abilities.map((sourced) => {
-          const { active, reason } = abilityStatus(sourced, carriedTypes, ctx, defense);
+          const { active, reason } = abilityStatus(sourced, carriedTypes, ctx, defense, names);
           const { description, when } = sourced.ability;
           const title = [
-            `${originText(sourced)}: ${abilitySummary(sourced.ability)}`,
+            `${originText(sourced)}: ${abilitySummary(sourced.ability, names)}`,
             description ? markupToText(description) : '',
             active ? 'Active.' : `${reason}.`,
           ]

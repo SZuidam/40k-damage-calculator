@@ -1,9 +1,8 @@
 import { MAX_CONSTANT, formatDiceSum, tryParseDice } from '../engine/dice';
 import { abilitiesAgainst, damageRerollBelow, strongerReroll } from '../engine/rules';
 import {
-  DEFENDER_KEYWORDS,
+  ANTI_KEYWORDS,
   DEFENSIVE_EFFECT_KINDS,
-  KEYWORD_NAMES,
   RESTRICTABLE_ABILITIES,
   WEAPON_TYPE_NAMES,
   copyAbilities,
@@ -16,7 +15,7 @@ import {
   type AttackConditions,
   type Detachment,
   type DamageRerollThresholds,
-  type DefenderKeyword,
+  type KeywordRef,
   type MortalWoundSource,
   type Unit,
   type UnitAbility,
@@ -26,6 +25,7 @@ import {
 } from '../types';
 import { abilitiesSummary, normaliseDice, sameAbilities } from './abilities';
 import { uid } from './ids';
+import { builtinKeywordNames, keywordRefs, unitKeywordRefs, type KeywordNames } from './keywords';
 
 /**
  * Where an ability that applies to the attack comes from: the attacking unit, its leader, its
@@ -46,8 +46,11 @@ export interface AbilityContext {
   conditions: AttackConditions;
   /** The ids of the abilities switched on by hand (abilities with `when.toggle`). */
   toggles: readonly string[];
-  /** The defending unit's keywords; null while no defender is picked (keyword conditions fail). */
-  keywords: readonly DefenderKeyword[] | null;
+  /**
+   * The target's keywords, built-in and custom (for the defender's abilities: the attacking
+   * unit's); null while there is no target (target keyword conditions fail).
+   */
+  keywords: readonly KeywordRef[] | null;
 }
 
 /** Whether `e` works while the unit defends (and does nothing while it attacks). */
@@ -82,7 +85,7 @@ export function sortConditions(keys: readonly (keyof AttackConditions)[]): (keyo
 }
 
 export function newAbility(): UnitAbility {
-  return { id: uid('ability'), name: '', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [] };
+  return { id: uid('ability'), name: '', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [] };
 }
 
 /** A copy that shares no arrays or objects with `a`. */
@@ -96,7 +99,7 @@ export function abilityContent(a: AbilityContent): AbilityContent {
     name: a.name,
     description: a.description,
     appliesTo: a.appliesTo,
-    when: { toggle: a.when.toggle, conditions: [...a.when.conditions], weaponType: a.when.weaponType, targetKeyword: a.when.targetKeyword },
+    when: { toggle: a.when.toggle, conditions: [...a.when.conditions], weaponType: a.when.weaponType, targetKeyword: a.when.targetKeyword, unitKeywords: [...a.when.unitKeywords] },
     effects: a.effects.map(copyEffect),
   };
 }
@@ -125,6 +128,8 @@ export function sameAbilityContent(a: AbilityContent, b: AbilityContent): boolea
     a.when.toggle === b.when.toggle &&
     a.when.conditions.length === b.when.conditions.length &&
     a.when.conditions.every((c, i) => c === b.when.conditions[i]) &&
+    a.when.unitKeywords.length === b.when.unitKeywords.length &&
+    a.when.unitKeywords.every((k, i) => k === b.when.unitKeywords[i]) &&
     a.effects.length === b.effects.length &&
     a.effects.every((e, i) => sameEffect(e, b.effects[i]))
   );
@@ -137,34 +142,43 @@ export function sameAbilityList(a: readonly UnitAbility[], b: readonly UnitAbili
 
 // ---------- which abilities apply ----------
 
+/** Whether a unit with keywords `refs` meets `ability`'s "Unit has keyword" condition (any of them; none set: every unit). */
+export function hasUnitKeyword(ability: UnitAbility, refs: readonly KeywordRef[]): boolean {
+  const wanted = ability.when.unitKeywords;
+  return wanted.length === 0 || wanted.some((k) => refs.includes(k));
+}
+
 /**
  * Every ability that can apply to `attacker`'s attacks: its own abilities for itself, the
  * leader's abilities for the unit it leads, the rules of the attacker's army and those of its
  * ticked `detachments` (in order). Abilities with only defensive effects are left out: they do
- * nothing while the unit attacks.
+ * nothing while the unit attacks. So are abilities for units with keywords the attacker lacks
+ * (an attached leader's keywords count for the unit), like other units' detachment rules.
  */
 export function abilitiesFor(attacker: Unit, leader: Unit | null | undefined, army: Army | null | undefined, detachments: readonly Detachment[] = []): SourcedAbility[] {
+  const refs = unitKeywordRefs(attacker, leader);
   return [
     ...attacker.abilities.filter((a) => a.appliesTo === 'unit').map((ability) => ({ ability, origin: 'unit' as const, from: attacker.name })),
     ...(leader ? leader.abilities.filter((a) => a.appliesTo === 'ledUnit').map((ability) => ({ ability, origin: 'leader' as const, from: leader.name })) : []),
     ...(army ? army.abilities.map((ability) => ({ ability, origin: 'army' as const, from: army.name })) : []),
     ...detachments.flatMap((d) => d.abilities.map((ability) => ({ ability, origin: 'detachment' as const, from: d.name }))),
-  ].filter((a) => !isDefensiveOnly(a.ability));
+  ].filter((a) => !isDefensiveOnly(a.ability) && hasUnitKeyword(a.ability, refs));
 }
 
 /**
  * Every ability that can apply to attacks against `defender`: its own abilities for itself and
  * the rules of its army and its ticked `detachments` that have a defensive effect. (The defender
  * has no leader on the main page, so abilities for the unit a leader leads never count here.)
- * Check them per weapon with a context whose keywords are the attacking unit's: for a defending
- * unit, "Target" is the attacker.
+ * Abilities for units with keywords the defender lacks are left out. Check them per weapon with
+ * a context whose keywords are the attacking unit's: for a defending unit, "Target" is the attacker.
  */
 export function defensiveAbilitiesFor(defender: Unit, army: Army | null | undefined, detachments: readonly Detachment[] = []): SourcedAbility[] {
+  const refs = keywordRefs(defender);
   return [
     ...defender.abilities.filter((a) => a.appliesTo === 'unit').map((ability) => ({ ability, origin: 'defender' as const, from: defender.name })),
     ...(army ? army.abilities.map((ability) => ({ ability, origin: 'defenderArmy' as const, from: army.name })) : []),
     ...detachments.flatMap((d) => d.abilities.map((ability) => ({ ability, origin: 'defenderDetachment' as const, from: d.name }))),
-  ].filter((a) => hasDefensiveEffect(a.ability));
+  ].filter((a) => hasDefensiveEffect(a.ability) && hasUnitKeyword(a.ability, refs));
 }
 
 /** Every ability the user defined: army rules, detachment rules and unit abilities (e.g. for pruneToggles). */
@@ -292,7 +306,7 @@ export function grantAbilities(base: WeaponAbilities, granted: WeaponAbilities):
   for (const key of ['sustainedHits', 'blast', 'cleave', 'rapidFire', 'melta'] as const) {
     if (out[key] === null && granted[key] !== null && tryParseDice(granted[key])) out[key] = normaliseDice(granted[key]);
   }
-  for (const keyword of DEFENDER_KEYWORDS) {
+  for (const keyword of ANTI_KEYWORDS) {
     const y = granted.anti[keyword];
     if (y === undefined || !Number.isInteger(y) || y < 2 || y > 6) continue;
     const own = out.anti[keyword];
@@ -317,7 +331,7 @@ export function applyAbilities(
   profile: WeaponProfile,
   abilities: readonly UnitAbility[],
   damageRerolls: DamageRerollThresholds = defaultDamageRerolls(),
-  keywords: readonly DefenderKeyword[] | null = null,
+  keywords: readonly KeywordRef[] | null = null,
 ): WeaponProfile {
   const effects = abilities.flatMap((a) => a.effects);
   const out: WeaponProfile = {
@@ -412,22 +426,34 @@ export function effectSummary(e: AbilityEffect): string {
   }
 }
 
-/** "Toggled · Charged · Melee · vs Monster", or '' when the ability always applies. */
-export function conditionSummary(c: AbilityCondition): string {
+/** "Gravis or Terminator units": the "Unit has keyword" condition, or '' for every unit. */
+export function unitKeywordsSummary(refs: readonly KeywordRef[], names: KeywordNames = builtinKeywordNames): string {
+  return refs.length === 0 ? '' : `${refs.map((r) => names(r)).join(' or ')} units`;
+}
+
+/**
+ * "Gravis units · Toggled · Charged · Melee · vs Monster", or '' when the ability always applies.
+ * `names` turns keyword references into names (only the built-in ones are known without it).
+ */
+export function conditionSummary(c: AbilityCondition, names: KeywordNames = builtinKeywordNames): string {
   return [
+    unitKeywordsSummary(c.unitKeywords, names),
     c.toggle ? 'Toggled' : '',
     ...c.conditions.map(conditionName),
     c.weaponType === 'any' ? '' : WEAPON_TYPE_NAMES[c.weaponType],
-    c.targetKeyword === null ? '' : `vs ${KEYWORD_NAMES[c.targetKeyword]}`,
+    c.targetKeyword === null ? '' : `vs ${names(c.targetKeyword)}`,
   ]
     .filter(Boolean)
     .join(' · ');
 }
 
-/** "Charged · Melee: +1 A", "Toggled: Re-roll failed hits", "Re-roll hits of 1" (no condition), with every effect joined by ", ". */
-export function abilitySummary(a: UnitAbility): string {
+/**
+ * "Charged · Melee: +1 A", "Gravis units: +1 to hit", "Re-roll hits of 1" (no condition), with
+ * every effect joined by ", ". `names` as for conditionSummary.
+ */
+export function abilitySummary(a: UnitAbility, names: KeywordNames = builtinKeywordNames): string {
   const effects = a.effects.length === 0 ? 'No effects' : a.effects.map(effectSummary).join(', ');
-  const when = conditionSummary(a.when);
+  const when = conditionSummary(a.when, names);
   return when === '' ? effects : `${when}: ${effects}`;
 }
 

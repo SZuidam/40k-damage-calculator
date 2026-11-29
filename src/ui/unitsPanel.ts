@@ -2,12 +2,12 @@ import { bannerCss, isBannerUrl, type Banners } from '../state/banners';
 import { uid } from '../state/ids';
 import { byName, statsSummary } from '../state/presets';
 import { copyUnit, groupUnits, newUnit, sameUnit, unitSummary, type ArmyFilter } from '../state/units';
-import type { Army, StoredWeapon, Unit } from '../types';
+import type { Army, CustomKeyword, StoredWeapon, Unit } from '../types';
 import { abilityList } from './abilityList';
 import { prepareBanner, prepareBannerUrl } from './bannerImage';
 import { field, h, numberValue, select, setFieldError } from './dom';
 import { MAX_PRESET_NAME, confirmDialog } from './modal';
-import { INVULN_OPTIONS, SAVE_OPTIONS, keywordToggles } from './statFields';
+import { INVULN_OPTIONS, SAVE_OPTIONS, coreAbilityToggles, keywordToggles } from './statFields';
 import { hasErrors, validateUnit } from './validation';
 import { openWeaponModal } from './weaponModal';
 
@@ -22,6 +22,8 @@ export interface UnitsPanelOptions {
   banners: Banners;
   /** A unit's banner was set or removed: save them; false when that failed (storage full). */
   onBannersChange: () => boolean;
+  /** Read only: the user's own keywords, managed in the Keywords tab. */
+  keywords: readonly CustomKeyword[];
 }
 
 /**
@@ -40,6 +42,8 @@ export class UnitsPanel {
   private readonly empty: HTMLParagraphElement;
   private readonly addUnit: HTMLButtonElement;
   private editing = false;
+  /** While the editor is open: follow a change to the keyword list (redraw its keyword pills). */
+  private onKeywordsChanged: (() => void) | null = null;
 
   constructor(private readonly options: UnitsPanelOptions) {
     this.filterSelect = h('select', { id: 'units-army-filter' });
@@ -71,6 +75,15 @@ export class UnitsPanel {
     );
     this.editorView = h('div', { class: 'unit-editor', hidden: true });
     this.element = h('div', { class: 'units-panel' }, this.listView, this.editorView);
+    this.render();
+  }
+
+  /**
+   * The Keywords tab added, renamed or deleted a keyword: redraw the list and, while a unit is
+   * being edited, its keyword pills (a deleted keyword is unticked in the draft).
+   */
+  keywordsChanged(): void {
+    this.onKeywordsChanged?.();
     this.render();
   }
 
@@ -122,7 +135,7 @@ export class UnitsPanel {
     return h(
       'li',
       { class: 'manage-item' },
-      h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, u.name), h('span', { class: 'manage-detail' }, unitSummary(u))),
+      h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, u.name), h('span', { class: 'manage-detail' }, unitSummary(u, this.options.keywords))),
       h('div', { class: 'row-actions' }, edit, remove),
     );
   }
@@ -143,7 +156,16 @@ export class UnitsPanel {
     const save = select({ id: id('save') }, SAVE_OPTIONS, draft.save);
     const invuln = select({ id: id('invuln') }, INVULN_OPTIONS, draft.invuln ?? '');
     const wounds = h('input', { id: id('wounds'), type: 'number', inputmode: 'numeric', min: 1, max: 40, value: draft.wounds });
-    const keywords = keywordToggles(id('keyword'), draft.keywords, (checked) => (draft.keywords = checked));
+    const keywords = keywordToggles(id('keyword'), this.options.keywords, draft, (checked) => {
+      draft.keywords = checked.keywords;
+      draft.customKeywords = checked.customKeywords;
+    });
+    const coreAbilities = coreAbilityToggles(id('core'), draft, (values) => {
+      draft.stealth = values.stealth;
+      draft.feelNoPain = values.feelNoPain;
+      validate();
+    });
+    const keywordIds = () => this.options.keywords.map((k) => k.id);
     const errors = h('p', { class: 'row-errors', id: id('errors'), 'aria-live': 'polite' });
     const weaponList = h('ul', { class: 'manage-list', 'aria-label': 'Weapons of this unit' });
     const noWeapons = h('p', { class: 'list-empty' }, 'No weapons yet.');
@@ -244,7 +266,7 @@ export class UnitsPanel {
     const takenUnitNames = () => units.filter((u) => u.id !== draft.id && u.armyId === draft.armyId).map((u) => u.name);
 
     const validate = () => {
-      const result = validateUnit(draft, takenUnitNames());
+      const result = validateUnit(draft, takenUnitNames(), keywordIds());
       for (const [key, control] of Object.entries(controls)) {
         const message = key === 'name' && !nameTouched ? undefined : result[key as keyof Unit];
         setFieldError(control, message);
@@ -320,6 +342,7 @@ export class UnitsPanel {
 
     const closeEditor = (focusSelector: string) => {
       this.editing = false;
+      this.onKeywordsChanged = null;
       this.editorView.hidden = true;
       this.editorView.replaceChildren();
       this.listView.hidden = false;
@@ -328,6 +351,8 @@ export class UnitsPanel {
     const focusAfter = isNew ? '.manage-add' : `[data-id="${draft.id}"][data-action="edit"]`;
 
     back.addEventListener('click', async () => {
+      // A keyword deleted meanwhile is gone from the saved unit too: that alone is no change.
+      original.customKeywords = original.customKeywords.filter((k) => keywordIds().includes(k));
       if (!sameUnit(draft, original) || bannerDraft !== originalBanner) {
         const ok = await confirmDialog(isNew ? 'Discard this new unit?' : `Discard the changes to "${original.name}"?`, { confirmLabel: 'Discard', danger: true, title: 'Unsaved changes' });
         if (!ok) return;
@@ -369,6 +394,17 @@ export class UnitsPanel {
       ),
       h(
         'section',
+        { class: 'settings-section unit-weapons unit-core-abilities' },
+        h('h3', {}, 'Core abilities'),
+        h(
+          'p',
+          { class: 'panel-hint' },
+          'Abilities any unit can have. They work while this unit is the defender: Stealth gives ranged attacks against it -1 to hit, and with Feel No Pain X+ every wound it would lose is not lost on a roll of X+.',
+        ),
+        coreAbilities.element,
+      ),
+      h(
+        'section',
         { class: 'settings-section unit-weapons unit-abilities' },
         h('h3', {}, 'Abilities'),
         h('p', { class: 'panel-hint' }, 'What the unit does to its attacks, and (for a character) to the unit it leads. Army and detachment rules are set up in the Armies tab.'),
@@ -378,6 +414,7 @@ export class UnitsPanel {
           label: 'Abilities of this unit',
           addLabel: '+ New ability',
           onChange: () => validate(),
+          keywords: this.options.keywords,
         }),
       ),
     );
@@ -396,6 +433,10 @@ export class UnitsPanel {
       closeEditor(`[data-id="${saved.id}"][data-action="edit"]`);
     });
 
+    this.onKeywordsChanged = () => {
+      keywords.refresh();
+      validate();
+    };
     this.editing = true;
     this.listView.hidden = true;
     this.editorView.replaceChildren(form);

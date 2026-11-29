@@ -1,6 +1,7 @@
-import type { Army, Detachment, StoredWeapon, Unit } from '../types';
+import type { Army, CustomKeyword, Detachment, StoredWeapon, Unit } from '../types';
 import { copyAbility, sameAbilityList } from './unitAbilities';
 import { uid } from './ids';
+import { sortKeywordRefs } from './keywords';
 import { byName, pickStats, sameCombatStats, sameDefender, statLine } from './presets';
 
 /** Which units the Units tab lists: every unit, the units without an army, or one army's units. */
@@ -14,7 +15,7 @@ export interface UnitGroup {
 
 /** A new, empty unit (the editor's starting draft). */
 export function newUnit(armyId: string | null = null): Unit {
-  return { id: uid('unit'), name: '', armyId, toughness: 4, save: 3, invuln: null, wounds: 1, keywords: [], weapons: [], abilities: [] };
+  return { id: uid('unit'), name: '', armyId, toughness: 4, save: 3, invuln: null, wounds: 1, keywords: [], stealth: false, feelNoPain: null, customKeywords: [], weapons: [], abilities: [] };
 }
 
 /** A weapon of a unit copied with its id; shares no objects with `w`. */
@@ -33,6 +34,9 @@ export function copyUnit(u: Unit): Unit {
     invuln: u.invuln,
     wounds: u.wounds,
     keywords: [...u.keywords],
+    stealth: u.stealth,
+    feelNoPain: u.feelNoPain,
+    customKeywords: [...u.customKeywords],
     weapons: u.weapons.map(copyWeapon),
     abilities: u.abilities.map(copyAbility),
   };
@@ -44,10 +48,16 @@ export function sameUnit(a: Unit, b: Unit): boolean {
     a.name === b.name &&
     a.armyId === b.armyId &&
     sameDefender({ ...a, models: 0 }, { ...b, models: 0 }) &&
+    sameSet(a.customKeywords, b.customKeywords) &&
     a.weapons.length === b.weapons.length &&
     a.weapons.every((w, i) => w.id === b.weapons[i].id && w.name === b.weapons[i].name && sameCombatStats(w, b.weapons[i])) &&
     sameAbilityList(a.abilities, b.abilities)
   );
+}
+
+/** Whether two lists hold the same strings, in any order. */
+export function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((x) => b.includes(x)) && b.every((x) => a.includes(x));
 }
 
 /** Whether `name` is in `names`, ignoring case and surrounding spaces. */
@@ -56,11 +66,15 @@ export function isNameTaken(names: readonly string[], name: string): boolean {
   return names.some((n) => n.trim().toLowerCase() === key);
 }
 
-/** "T4 · Sv 3+ · W2 · Infantry · 2 weapons", plus " · 1 ability" when it has abilities. */
-export function unitSummary(u: Unit): string {
+/**
+ * "T4 · Sv 3+ · W2 · Infantry, Gravis · 2 weapons", plus " · 1 ability" when it has abilities.
+ * Custom keywords are named from `keywords` (unknown ids are left out).
+ */
+export function unitSummary(u: Unit, keywords: readonly CustomKeyword[] = []): string {
   const count = u.weapons.length;
   const abilities = u.abilities.length === 0 ? '' : ` · ${u.abilities.length} abilit${u.abilities.length === 1 ? 'y' : 'ies'}`;
-  return `${statLine(u)} · ${count === 0 ? 'no weapons' : `${count} weapon${count === 1 ? '' : 's'}`}${abilities}`;
+  const custom = sortKeywordRefs(u.customKeywords, keywords).flatMap((id) => keywords.find((k) => k.id === id)?.name ?? []);
+  return `${statLine(u, custom)} · ${count === 0 ? 'no weapons' : `${count} weapon${count === 1 ? '' : 's'}`}${abilities}`;
 }
 
 /**

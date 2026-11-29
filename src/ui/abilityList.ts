@@ -1,5 +1,6 @@
+import { keywordNames, type KeywordNames } from '../state/keywords';
 import { abilitySummary } from '../state/unitAbilities';
-import type { UnitAbility } from '../types';
+import type { CustomKeyword, UnitAbility } from '../types';
 import { abilityNoun, openAbilityModal, type AbilityScope } from './abilityModal';
 import { h } from './dom';
 import { renderMarkup } from './markup';
@@ -16,11 +17,13 @@ export interface AbilityListOptions {
   addLabel: string;
   /** An ability was added, edited or removed. */
   onChange: () => void;
+  /** The user's own keywords (read only), for conditions and summaries. */
+  keywords: readonly CustomKeyword[];
 }
 
 /** "For the unit it leads · Charged · Melee: +1 A". */
-export function abilityDetail(a: UnitAbility, scope: AbilityScope): string {
-  return `${scope === 'unit' && a.appliesTo === 'ledUnit' ? 'For the unit it leads · ' : ''}${abilitySummary(a)}`;
+export function abilityDetail(a: UnitAbility, scope: AbilityScope, names?: KeywordNames): string {
+  return `${scope === 'unit' && a.appliesTo === 'ledUnit' ? 'For the unit it leads · ' : ''}${abilitySummary(a, names)}`;
 }
 
 /**
@@ -36,7 +39,8 @@ export function abilityList(options: AbilityListOptions): HTMLDivElement {
   const element = h('div', { class: 'ability-manager' }, list, empty, h('div', { class: 'panel-actions-group' }, add));
 
   const takenNames = (except?: UnitAbility) => abilities.filter((a) => a !== except).map((a) => a.name);
-  const modalOptions = (except?: UnitAbility) => ({ scope: options.scope, takenNames: takenNames(except) });
+  const modalOptions = (except?: UnitAbility) => ({ scope: options.scope, takenNames: takenNames(except), keywords: options.keywords });
+  const names = keywordNames(options.keywords);
 
   const render = (focusSelector?: string) => {
     list.replaceChildren(
@@ -66,7 +70,7 @@ export function abilityList(options: AbilityListOptions): HTMLDivElement {
             'div',
             { class: 'manage-text' },
             h('span', { class: 'manage-name' }, a.name),
-            h('span', { class: 'manage-detail' }, abilityDetail(a, options.scope)),
+            h('span', { class: 'manage-detail' }, abilityDetail(a, options.scope, names)),
             a.description ? h('details', { class: 'ability-description' }, h('summary', {}, 'Rule text'), h('div', { class: 'markup' }, ...renderMarkup(a.description))) : null,
           ),
           h('div', { class: 'row-actions' }, edit, remove),

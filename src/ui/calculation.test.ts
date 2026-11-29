@@ -103,3 +103,49 @@ describe('mortal wounds', () => {
     expect(text.indexOf('Hammer of Wrath (mortal wounds)')).toBeLessThan(text.indexOf('1. 5× Bolt rifles'));
   });
 });
+
+describe('core abilities', () => {
+  it('adds a Feel No Pain line between Damage and Applied, and applies what it lets through', () => {
+    const target = defender(10, 4, 3, 2, null, [], { feelNoPain: 5 });
+    const lines = weaponCalc(breakdown([boltRifles], target).weapons[0], 0, target).lines;
+    expect(lines.map((l) => [l.step, l.formula])).toEqual([
+      ['Attacks', '5 models × 2'],
+      ['Hits', '10 × 4/6'],
+      ['Wounds', dec('6.67 × 3/6')],
+      ['Unsaved', dec('3.33 × 3/6')],
+      ['Damage', dec('1.67 × 1')],
+      ['FNP', dec('1.67 × 4/6')],
+      ['Applied', dec('1.11 − 0 lost')],
+      ['Destroyed', 'exact'],
+    ]);
+    expect(lines.find((l) => l.step === 'FNP')!.notes[0]).toBe('Feel No Pain 5+: the target rolls a D6 for every wound it would lose from this damage; on 5+ that wound is not lost, so 4/6 of them are.');
+  });
+
+  it('adds a Feel No Pain line to mortal wounds', () => {
+    const target = defender(10, 4, 3, 1, null, [], { feelNoPain: 6 });
+    const mc = mortalCalc(breakdown([], target, [mortal('Hammer of Wrath', 12, 4, '1')]).mortals[0], target, true);
+    expect(mc.lines.map((l) => [l.step, l.formula])).toEqual([
+      ['Successes', '12 D6 × 3/6'],
+      ['Mortal', '6 × 1'],
+      ['FNP', '6 × 5/6'],
+      ['Applied', expect.stringMatching(/^5 − /)],
+      ['Destroyed', 'exact'],
+    ]);
+  });
+
+  it('explains Stealth on the hit roll of a ranged weapon only', () => {
+    const target = defender(10, 4, 3, 2, null, [], { stealth: true });
+    const hits = weaponCalc(breakdown([boltRifles], target).weapons[0], 0, target).lines.find((l) => l.step === 'Hits')!;
+    expect(hits.formula).toBe('10 × 3/6');
+    expect(hits.notes[0]).toBe('The hit roll passes on 4+ (BS 3+, -1 to hit); an unmodified 1 always fails.');
+    expect(hits.notes[1]).toMatch(/^Stealth: the target always has the benefit of cover/);
+    const sword = { ...weapon('Chainsword', 5, '2', 3, 4, 0, '1'), type: 'melee' as const };
+    const melee = weaponCalc(breakdown([sword], target).weapons[0], 0, target).lines.find((l) => l.step === 'Hits')!;
+    expect(melee.notes.some((n) => n.startsWith('Stealth'))).toBe(false);
+  });
+
+  it('names the core abilities in the defender line', () => {
+    const text = calculationText(breakdown([boltRifles], gravis), { ...gravis, stealth: true, feelNoPain: 5 });
+    expect(text.split('\n')[0]).toBe('Against 5 models · T 4 · Sv 3+ · 3 W each · Feel No Pain 5+ · Stealth');
+  });
+});
