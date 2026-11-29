@@ -7,12 +7,17 @@ import {
   damagePerWound,
   damageRerollChance,
   damageRollDistribution,
+  feelNoPainFails,
+  feelNoPainOn,
   hitRollFaces,
   hitSucceeds,
   isCriticalHit,
   isCriticalWound,
   isRerolled,
   saveChance,
+  ignoredHitPenalty,
+  stealthIgnoredBy,
+  stealthPenalty,
   woundRollFaces,
   woundSucceeds,
   type AttackContext,
@@ -52,6 +57,18 @@ export interface DamageReroll {
   mean: number;
 }
 
+/** Feel No Pain X+ of the defender: each wound it would lose is lost after all with P = (X − 1)/6. */
+export interface FeelNoPainStep {
+  on: number;
+  /** P(a wound is lost after all): (on − 1)/6. */
+  fails: number;
+}
+
+function feelNoPainStep(defender: DefenderProfile): FeelNoPainStep | null {
+  const on = feelNoPainOn(defender);
+  return on === null ? null : { on, fails: feelNoPainFails(defender) };
+}
+
 /** A term of the attacks or damage per model / per wound, labelled with where it comes from. */
 export interface DiceTerm {
   label: string;
@@ -81,6 +98,12 @@ export interface WeaponBreakdown {
   /** Extra hits from Sustained Hits. */
   extraHits: number;
   hits: number;
+  /** The defender's Stealth gives this (ranged) weapon -1 to hit (part of `hitModifier`). */
+  stealth: boolean;
+  /** The defender has Stealth against this ranged weapon, but Ignores Cover or Ignores hit modifiers cancels it. */
+  stealthIgnoredBy: 'ignoresCover' | 'ignoresHitModifiers' | null;
+  /** How much Ignores hit modifiers takes off the hit roll's penalties (Stealth and a net negative from abilities). */
+  ignoredHitPenalty: number;
   /** Critical hits that wound automatically (Lethal Hits). */
   lethal: number;
   /** Hits that roll to wound: hits − lethal. */
@@ -105,8 +128,12 @@ export interface WeaponBreakdown {
   damageReroll: DamageReroll | null;
   damagePerWoundExpr: string;
   damagePerWound: number;
-  /** unsaved × damage per wound, before excess damage is lost. */
+  /** unsaved × damage per wound, before Feel No Pain and before excess damage is lost. */
   damage: number;
+  /** The defender's Feel No Pain, or null. */
+  feelNoPain: FeelNoPainStep | null;
+  /** The wounds lost after Feel No Pain: damage × P(a wound is lost after all); `damage` without it. */
+  lost: number;
   /** Exact expected damage applied by this weapon, given the weapons before it. */
   applied: number;
   /** Exact expected models destroyed by this weapon, given the weapons before it. */
@@ -124,8 +151,12 @@ export interface MortalBreakdown {
   /** The perSuccess expression as written ("1", "D3"), and its average. */
   perSuccessExpr: string;
   perSuccessMean: number;
-  /** successes × perSuccessMean, before damage beyond the unit is lost. */
+  /** successes × perSuccessMean, before Feel No Pain and before damage beyond the unit is lost. */
   mortalWounds: number;
+  /** The defender's Feel No Pain, or null. */
+  feelNoPain: FeelNoPainStep | null;
+  /** The wounds lost after Feel No Pain; `mortalWounds` without it. */
+  lost: number;
   /** Exact expected damage applied, given the sources before it. */
   applied: number;
   /** Exact expected models destroyed, given the sources before it. */
@@ -219,6 +250,8 @@ export function weaponBreakdown(weapon: WeaponProfile, defender: DefenderProfile
     damageTerms[0] = { ...damageTerms[0], mean };
   }
   const damagePerWoundMean = sum(damageTerms);
+  const damage = unsaved * damagePerWoundMean;
+  const feelNoPain = feelNoPainStep(defender);
 
   return {
     weapon,
@@ -232,6 +265,9 @@ export function weaponBreakdown(weapon: WeaponProfile, defender: DefenderProfile
     criticalHits,
     extraHits,
     hits,
+    stealth: !ctx.torrent && stealthPenalty(weapon, defender) > 0,
+    stealthIgnoredBy: ctx.torrent ? null : stealthIgnoredBy(weapon, defender),
+    ignoredHitPenalty: ctx.torrent ? 0 : ignoredHitPenalty(weapon, defender),
     lethal,
     woundRolls,
     strengthVsToughness: ctx.woundTarget,
@@ -248,7 +284,9 @@ export function weaponBreakdown(weapon: WeaponProfile, defender: DefenderProfile
     damageReroll,
     damagePerWoundExpr: formatDiceSum(damagePerWound(ctx)),
     damagePerWound: damagePerWoundMean,
-    damage: unsaved * damagePerWoundMean,
+    damage,
+    feelNoPain,
+    lost: damage * (feelNoPain?.fails ?? 1),
   };
 }
 
@@ -260,6 +298,7 @@ export function breakdown(weapons: WeaponProfile[], defender: DefenderProfile, m
   let state = initialState(defender);
   let before = evaluateState(state, defender);
   const mortalOut: MortalBreakdown[] = [];
+  const feelNoPain = feelNoPainStep(defender);
   for (const source of mortals) {
     state = applyWeapon(state, mortalKernel(source, defender), defender);
     const after = evaluateState(state, defender);
@@ -276,6 +315,8 @@ export function breakdown(weapons: WeaponProfile[], defender: DefenderProfile, m
       perSuccessExpr: formatDiceSum([perSuccess]),
       perSuccessMean,
       mortalWounds: successes * perSuccessMean,
+      feelNoPain,
+      lost: successes * perSuccessMean * (feelNoPain?.fails ?? 1),
       applied: after.expectedDamage - before.expectedDamage,
       destroyed: after.expectedModelsDestroyed - before.expectedModelsDestroyed,
     });

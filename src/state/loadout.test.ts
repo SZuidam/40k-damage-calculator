@@ -12,6 +12,7 @@ import {
   reconcileDefender,
   reorderCarried,
   resolveLoadout,
+  selectedDetachments,
   syncLoadout,
   unitsOfArmy,
 } from './loadout';
@@ -21,20 +22,23 @@ const weapon = (id: string, name: string, attacks = '1'): StoredWeapon => ({ id,
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
   name: 'Intercessors',
+  customKeywords: [],
   armyId: 'sm',
   toughness: 4,
   save: 3,
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [weapon('w-bolt', 'Bolt rifle', '2'), weapon('w-pistol', 'Bolt pistol'), weapon('w-ccw', 'Close combat weapon', '3')],
   abilities: [],
   ...overrides,
 });
 
 const armies = (): Army[] => [
-  { id: 'sm', name: 'Space Marines', abilities: [] },
-  { id: 'cd', name: 'Chaos Daemons', abilities: [] },
+  { id: 'sm', name: 'Space Marines', abilities: [], detachments: [] },
+  { id: 'cd', name: 'Chaos Daemons', abilities: [], detachments: [] },
 ];
 
 const row = (weaponId: string, carried: boolean, count: number): LoadoutRow => ({ weaponId, carried, count });
@@ -90,27 +94,70 @@ describe('armies in the dropdown', () => {
 
 describe('reconcile', () => {
   it('syncs the attacker’s loadout and moves its army to the unit’s army', () => {
-    const sel: AttackerSelection = { armyId: 'cd', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-gone', true, 1)] };
+    const sel: AttackerSelection = { armyId: 'cd', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-gone', true, 1)], detachmentIds: [] };
     reconcileAttacker(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-bolt', false, 5), row('w-ccw', false, 5)] });
+    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-bolt', false, 5), row('w-ccw', false, 5)], detachmentIds: [] });
   });
 
   it('unpicks a deleted unit and keeps the army dropdown on an existing choice', () => {
-    const sel: AttackerSelection = { armyId: 'gone', unitId: 'gone', leaderId: null, models: 5, rows: [row('w-bolt', true, 5)] };
+    const sel: AttackerSelection = { armyId: 'gone', unitId: 'gone', leaderId: null, models: 5, rows: [row('w-bolt', true, 5)], detachmentIds: [] };
     reconcileAttacker(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [] });
+    expect(sel).toEqual({ armyId: 'sm', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] });
 
-    const kept: AttackerSelection = { armyId: 'cd', unitId: null, leaderId: null, models: 5, rows: [] };
+    const kept: AttackerSelection = { armyId: 'cd', unitId: null, leaderId: null, models: 5, rows: [], detachmentIds: [] };
     reconcileAttacker(kept, armies(), [unit()]);
     expect(kept.armyId).toBe('cd');
   });
 
   it('does the same for the defender and keeps its model count', () => {
-    const sel: DefenderSelection = { armyId: null, unitId: 'u1', models: 10 };
+    const sel: DefenderSelection = { armyId: null, unitId: 'u1', models: 10, detachmentIds: [] };
     reconcileDefender(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', models: 10 });
+    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', models: 10, detachmentIds: [] });
     reconcileDefender(sel, armies(), []);
-    expect(sel).toEqual({ armyId: 'sm', unitId: null, models: 10 });
+    expect(sel).toEqual({ armyId: 'sm', unitId: null, models: 10, detachmentIds: [] });
+  });
+});
+
+describe('detachments', () => {
+  const withDetachments = (): Army[] => {
+    const list = armies();
+    list[0].detachments = [
+      { id: 'gladius', name: 'Gladius', abilities: [] },
+      { id: 'firestorm', name: 'Firestorm', abilities: [] },
+    ];
+    list[1].detachments = [{ id: 'host', name: 'Daemonic Incursion', abilities: [] }];
+    return list;
+  };
+
+  it('picks the ticked detachments of an army in the army’s order', () => {
+    const [sm] = withDetachments();
+    expect(selectedDetachments(sm, ['firestorm', 'gladius', 'gone']).map((d) => d.id)).toEqual(['gladius', 'firestorm']);
+    expect(selectedDetachments(undefined, ['gladius'])).toEqual([]);
+  });
+
+  it('keeps only detachments of the side’s army, de-duplicated and in the army’s order', () => {
+    const sel: AttackerSelection = { armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [], detachmentIds: ['firestorm', 'host', 'gladius', 'firestorm', 'gone'] };
+    reconcileAttacker(sel, withDetachments(), [unit()]);
+    expect(sel.detachmentIds).toEqual(['gladius', 'firestorm']);
+  });
+
+  it('drops a deleted detachment, and all of them when the unit moved to another army', () => {
+    const list = withDetachments();
+    list[0].detachments.splice(0, 1);
+    const sel: AttackerSelection = { armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [], detachmentIds: ['gladius', 'firestorm'] };
+    reconcileAttacker(sel, list, [unit()]);
+    expect(sel.detachmentIds).toEqual(['firestorm']);
+    reconcileAttacker(sel, list, [unit({ armyId: 'cd' })]);
+    expect(sel).toMatchObject({ armyId: 'cd', detachmentIds: [] });
+  });
+
+  it('does the same for the defender, and drops them when its army is deleted', () => {
+    const list = withDetachments();
+    const sel: DefenderSelection = { armyId: 'sm', unitId: null, models: 5, detachmentIds: ['host', 'firestorm'] };
+    reconcileDefender(sel, list, [unit()]);
+    expect(sel.detachmentIds).toEqual(['firestorm']);
+    reconcileDefender(sel, list.slice(1), [unit({ armyId: null })]);
+    expect(sel).toMatchObject({ armyId: null, detachmentIds: [] });
   });
 });
 
@@ -141,9 +188,19 @@ describe('the attack', () => {
   it('defenderOf combines the unit’s stat line with the model count', () => {
     const u = unit({ invuln: 4, keywords: ['infantry', 'fly'] });
     const d = defenderOf(u, 10);
-    expect(d).toEqual({ models: 10, toughness: 4, save: 3, invuln: 4, wounds: 2, keywords: ['infantry', 'fly'] });
+    expect(d).toEqual({ models: 10, toughness: 4, save: 3, invuln: 4, wounds: 2, keywords: ['infantry', 'fly'], stealth: false, feelNoPain: null });
     d.keywords.push('vehicle');
     expect(u.keywords).toEqual(['infantry', 'fly']);
+  });
+
+  it('defenderOf merges the core abilities the defender’s rules grant: Stealth from either, the best Feel No Pain', () => {
+    const grant = (stealth: boolean, feelNoPain: number | null) => ({ stealth: stealth ? ['rule'] : [], feelNoPain: feelNoPain === null ? null : { on: feelNoPain, from: 'rule' } });
+    expect(defenderOf(unit({ stealth: true, feelNoPain: 6 }), 5)).toMatchObject({ stealth: true, feelNoPain: 6 });
+    expect(defenderOf(unit({ stealth: true }), 5, grant(false, null))).toMatchObject({ stealth: true, feelNoPain: null });
+    expect(defenderOf(unit(), 5, grant(true, null))).toMatchObject({ stealth: true, feelNoPain: null });
+    expect(defenderOf(unit({ feelNoPain: 6 }), 5, grant(false, 5))).toMatchObject({ stealth: false, feelNoPain: 5 });
+    expect(defenderOf(unit({ feelNoPain: 4 }), 5, grant(false, 5)).feelNoPain).toBe(4);
+    expect(defenderOf(unit(), 5, grant(false, 5)).feelNoPain).toBe(5);
   });
 
   it('reorderCarried moves the carried rows between their own slots and leaves the others in place', () => {
@@ -159,10 +216,10 @@ describe('abilities in the loadout', () => {
     name: 'Shock Assault',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null },
+    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }],
   };
-  const oath: UnitAbility = { ...shock, id: 'a-oath', name: 'Oath', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
+  const oath: UnitAbility = { ...shock, id: 'a-oath', name: 'Oath', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
   const squad = () => {
     const u = unit();
     u.weapons[2].type = 'melee';
@@ -190,7 +247,7 @@ describe('abilities in the loadout', () => {
     const u = squad();
     u.weapons[0].damage = 'D3';
     u.weapons[1].damage = 'D6+1';
-    const reroll: UnitAbility = { ...shock, id: 'a-dmg', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'rerollDamage' }] };
+    const reroll: UnitAbility = { ...shock, id: 'a-dmg', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'rerollDamage' }] };
     const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [reroll], toggles: [], keywords: null, damageRerolls: { d3: 3, d6: 5 } });
     expect(profiles.map((p) => p.modifiers.rerollDamageBelow)).toEqual([3, 5, 0]);
   });
@@ -205,8 +262,17 @@ describe('abilities in the loadout', () => {
     expect(u.weapons[0].abilities.sustainedHits).toBe('1');
   });
 
+  it('applies an ability whose target keyword is one of the user’s own when the defender has it', () => {
+    const u = squad();
+    const hunter: UnitAbility = { ...shock, id: 'a-hunt', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: [] }, effects: [{ kind: 'roll', roll: 'wound', amount: 1 }] };
+    const run = (keywords: string[] | null) => resolveLoadout(u, allCarried(u), noConditions(), { abilities: [hunter], toggles: [], keywords }).map((p) => p.modifiers.wound);
+    expect(run(['infantry', 'k-term'])).toEqual([1, 1, 1]);
+    expect(run(['infantry'])).toEqual([0, 0, 0]);
+    expect(run(null)).toEqual([0, 0, 0]);
+  });
+
   describe('the defender’s abilities', () => {
-    const ironHide: UnitAbility = { ...shock, id: 'a-hide', name: 'Iron Hide', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'woundPenalty', strongerOnly: true }] };
+    const ironHide: UnitAbility = { ...shock, id: 'a-hide', name: 'Iron Hide', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'woundPenalty', strongerOnly: true }] };
     const strength = (u: Unit, ...values: number[]) => values.forEach((s, i) => (u.weapons[i].strength = s));
     const wound = (profiles: { modifiers: { wound: number } }[]) => profiles.map((p) => p.modifiers.wound);
 
@@ -220,7 +286,7 @@ describe('abilities in the loadout', () => {
 
     it('compares the Strength after the attacker’s abilities', () => {
       const u = squad();
-      const strong: UnitAbility = { ...shock, id: 'a-strong', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null }, effects: [{ kind: 'stat', stat: 'strength', amount: 1 }, { kind: 'roll', roll: 'wound', amount: 1 }] };
+      const strong: UnitAbility = { ...shock, id: 'a-strong', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'strength', amount: 1 }, { kind: 'roll', roll: 'wound', amount: 1 }] };
       const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [strong], toggles: [], keywords: ['infantry'], defense: { abilities: [ironHide], toughness: 4 } });
       expect(profiles.map((p) => p.strength)).toEqual([5, 5, 5]);
       // +1 to wound from the attacker and -1 from the defender cancel out.
@@ -241,6 +307,10 @@ describe('abilities in the loadout', () => {
       // "Target" is the attacker for a defending unit: the Intercessors are Infantry, the defender a Monster.
       expect(run({ targetKeyword: 'infantry' })).toEqual([-1, -1, -1]);
       expect(run({ targetKeyword: 'monster' })).toEqual([0, 0, 0]);
+      // The attacker's own keywords count too.
+      expect(run({ targetKeyword: 'k-gravis' })).toEqual([0, 0, 0]);
+      u.customKeywords = ['k-gravis'];
+      expect(run({ targetKeyword: 'k-gravis' })).toEqual([-1, -1, -1]);
     });
   });
 

@@ -1,4 +1,4 @@
-import type { Breakdown, DiceTerm, MortalBreakdown, RollBreakdown, WeaponBreakdown } from '../engine/breakdown';
+import type { Breakdown, DiceTerm, FeelNoPainStep, MortalBreakdown, RollBreakdown, WeaponBreakdown } from '../engine/breakdown';
 import { KEYWORD_NAMES, type DefenderProfile } from '../types';
 import { h } from './dom';
 
@@ -89,6 +89,40 @@ function hitNote(b: WeaponBreakdown): string {
   return `The hit roll ${passText(b.hit)} (${why.join(', ')}); an unmodified 1 always fails.`;
 }
 
+/**
+ * The note on Stealth, when it gives this weapon -1 to hit, or when Ignores Cover / Ignores hit
+ * modifiers cancels it.
+ */
+function stealthNote(b: WeaponBreakdown): string | null {
+  if (b.stealthIgnoredBy === 'ignoresCover') return 'Stealth: the target has the benefit of cover, but this weapon Ignores Cover, so there is no -1 to hit.';
+  if (b.stealthIgnoredBy === 'ignoresHitModifiers') return 'Stealth: the target has the benefit of cover, but this weapon ignores hit modifiers, so its -1 to hit is ignored.';
+  if (!b.stealth) return null;
+  return 'Stealth: the target always has the benefit of cover, so ranged attacks get -1 to hit (hit roll modifiers add up to at most +1 / -1).';
+}
+
+/** The note on Ignores hit modifiers, when it ignores a -1 to hit from abilities (Stealth has its own note). */
+function ignoredHitNote(b: WeaponBreakdown): string | null {
+  const fromAbilities = b.ignoredHitPenalty - (b.stealthIgnoredBy === 'ignoresHitModifiers' ? 1 : 0);
+  if (fromAbilities <= 0) return null;
+  return `Ignores hit modifiers: the -${fromAbilities} to hit from abilities is ignored; bonuses to the hit roll still count.`;
+}
+
+/**
+ * The Feel No Pain line: `damage × (X − 1)/6 = wounds lost`, or none without it. Rolling for every
+ * point of damage before excess damage is lost gives the same result as rolling one by one.
+ */
+function feelNoPainLine(fnp: FeelNoPainStep | null, damage: number, lost: number, what: string): CalcLine[] {
+  if (fnp === null) return [];
+  return [
+    {
+      step: 'FNP',
+      formula: `${num(damage)} × ${chance(fnp.fails)}`,
+      value: fixed(lost),
+      notes: [`Feel No Pain ${fnp.on}+: the target rolls a D6 for every wound it would lose from ${what}; on ${fnp.on}+ that wound is not lost, so ${chance(fnp.fails)} of them are.`],
+    },
+  ];
+}
+
 function weaponTitle(b: WeaponBreakdown, index: number): string {
   const name = b.weapon.name || `Weapon ${index + 1}`;
   return `${index + 1}. ${b.weapon.models}× ${name}`;
@@ -103,6 +137,8 @@ export function defenderLine(defender: DefenderProfile): string {
   const parts = [`${defender.models} model${defender.models === 1 ? '' : 's'}`, `T ${defender.toughness}`, defender.save > 6 ? 'no armour save' : `Sv ${defender.save}+`];
   if (defender.invuln !== null) parts.push(`${defender.invuln}++ invulnerable`);
   parts.push(`${defender.wounds} W each`);
+  if (defender.feelNoPain !== null) parts.push(`Feel No Pain ${defender.feelNoPain}+`);
+  if (defender.stealth) parts.push('Stealth');
   if (defender.keywords.length > 0) parts.push(defender.keywords.map((k) => KEYWORD_NAMES[k]).join(', '));
   return parts.join(' · ');
 }
@@ -130,6 +166,8 @@ export function weaponCalc(b: WeaponBreakdown, index: number, defender: Defender
     value: fixed(b.hits),
     notes: notes(
       hitNote(b),
+      stealthNote(b),
+      ignoredHitNote(b),
       rerollNote(b.hit, 'hit'),
       b.sustained === null || b.torrent
         ? null
@@ -180,10 +218,11 @@ export function weaponCalc(b: WeaponBreakdown, index: number, defender: Defender
     value: fixed(b.damage),
     notes: notes(damageRerollNote(b), termsNote(b.damageTerms, 'Damage per unsaved wound')),
   });
+  lines.push(...feelNoPainLine(b.feelNoPain, b.damage, b.lost, 'this damage'));
 
   lines.push({
     step: 'Applied',
-    formula: `${num(b.damage)} − ${num(Math.max(0, b.damage - b.applied))} lost`,
+    formula: `${num(b.lost)} − ${num(Math.max(0, b.lost - b.applied))} lost`,
     value: fixed(b.applied),
     notes: [
       `Damage beyond a model's remaining wounds (${defender.wounds} W each) is lost, as is damage after the whole unit is destroyed. Worked out exactly over every possible roll${afterOthers ? ', starting from what was resolved before it left behind (a partly wounded model carries over)' : ''}.`,
@@ -220,9 +259,10 @@ export function mortalCalc(m: MortalBreakdown, defender: DefenderProfile, isFirs
         `Each success inflicts ${m.perSuccessExpr}${perSuccessIsDice ? ` (avg ${num(m.perSuccessMean)})` : ''} mortal wound${m.perSuccessExpr === '1' ? '' : 's'}. Mortal wounds skip the hit, wound and save rolls (armour and invulnerable), and each one removes 1 wound.`,
       ],
     },
+    ...feelNoPainLine(m.feelNoPain, m.mortalWounds, m.lost, 'these mortal wounds'),
     {
       step: 'Applied',
-      formula: `${num(m.mortalWounds)} − ${num(Math.max(0, m.mortalWounds - m.applied))} lost`,
+      formula: `${num(m.lost)} − ${num(Math.max(0, m.lost - m.applied))} lost`,
       value: fixed(m.applied),
       notes: [
         `Only damage after the whole unit is destroyed is lost. Worked out exactly over every possible roll${isFirst ? '' : ', after the mortal wounds before'}; they resolve before every weapon.`,

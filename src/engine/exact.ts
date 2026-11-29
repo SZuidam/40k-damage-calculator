@@ -1,6 +1,6 @@
 import type { DefenderProfile, MortalWoundSource, WeaponProfile } from '../types';
 import { convolve, diceDistribution, diceSumDistribution, parseDice } from './dice';
-import { attacksPerModel, createAttackContext, damageDistribution, unsavedDistribution } from './rules';
+import { attacksPerModel, createAttackContext, damageDistribution, feelNoPainFails, thin, unsavedDistribution } from './rules';
 
 /**
  * Exact (noise-free) expectation of the attack sequence.
@@ -12,18 +12,27 @@ import { attacksPerModel, createAttackContext, damageDistribution, unsavedDistri
  * so the state after a weapon is Σ_k P(K = k) · T^k(state).
  *
  * State vector layout: index 0 = all destroyed, index 1 + (m-1)·W + (w-1) = (m, w).
+ *
+ * Feel No Pain X+ removes each point of damage with P = (X − 1)/6 (binomial thinning of the
+ * damage roll). An unsaved wound whose damage is all ignored doesn't change the state, so the
+ * kernels count only unsaved wounds that remove at least 1 wound, with the damage PMF given
+ * that it does: every unsaved wound is still one step that removes at least 1 wound.
  */
 export type StateVector = Float64Array;
 
 export interface WeaponKernel {
   /**
    * unsaved[k] = P(exactly k unsaved wounds from this weapon) for k below the cap
-   * (models × wounds, after which the unit is gone); the last entry holds P(K ≥ cap).
+   * (models × wounds, after which the unit is gone); the last entry holds P(K ≥ cap). With Feel
+   * No Pain only the unsaved wounds that still remove at least 1 wound count.
    */
   unsaved: number[];
   /** tail[k] = P(at least k unsaved wounds). */
   tail: number[];
-  /** damage[d] = P(damage roll = d), after a damage re-roll and with Melta included. */
+  /**
+   * damage[d] = P(damage roll = d), after a damage re-roll and with Melta included; with Feel No
+   * Pain the wounds lost after it, given that at least 1 is (so damage[0] is always 0).
+   */
   damage: number[];
 }
 
@@ -36,9 +45,25 @@ export interface ExactResult {
 
 const EPSILON = 1e-15;
 
+/**
+ * Feel No Pain on a damage PMF: the PMF of the wounds lost, given at least 1 is (index 0 is 0),
+ * and P(an unsaved wound loses at least 1 wound) by which the unsaved wounds are thinned.
+ * Without Feel No Pain the PMF as it is and 1.
+ */
+function afterFeelNoPain(damage: number[], defender: DefenderProfile): { damage: number[]; keep: number } {
+  const fails = feelNoPainFails(defender);
+  if (fails >= 1) return { damage, keep: 1 };
+  const lost = thin(damage, fails);
+  const keep = 1 - lost[0];
+  // Never 0 (a damage roll is at least 1 and a roll of 1 always fails Feel No Pain); kept safe anyway.
+  if (keep <= EPSILON) return { damage: [0, 1], keep: 0 };
+  return { damage: lost.map((p, d) => (d === 0 ? 0 : p / keep)), keep };
+}
+
 export function weaponKernel(weapon: WeaponProfile, defender: DefenderProfile): WeaponKernel {
   const ctx = createAttackContext(weapon, defender);
-  const perAttack = unsavedDistribution(ctx);
+  const fnp = afterFeelNoPain(damageDistribution(ctx), defender);
+  const perAttack = thin(unsavedDistribution(ctx), fnp.keep);
   const cap = defender.models * defender.wounds;
 
   const perModel = diceSumDistribution(attacksPerModel(ctx));
@@ -59,20 +84,21 @@ export function weaponKernel(weapon: WeaponProfile, defender: DefenderProfile): 
   const tail = new Array<number>(unsaved.length + 1).fill(0);
   for (let k = unsaved.length - 1; k >= 0; k--) tail[k] = tail[k + 1] + unsaved[k];
 
-  return { unsaved, tail, damage: damageDistribution(ctx) };
+  return { unsaved, tail, damage: fnp.damage };
 }
 
 /**
  * A mortal wound source as a kernel: every mortal wound is one "unsaved wound" of damage 1, so
  * it flows through applyWeapon like a weapon. Successes ~ Binomial(dice, P(D6 ≥ on)), each
  * success inflicting `perSuccess` mortal wounds; counts at or above the cap are lumped together.
+ * With Feel No Pain only the mortal wounds it fails for count.
  */
 export function mortalKernel(source: MortalWoundSource, defender: DefenderProfile): WeaponKernel {
   const cap = defender.models * defender.wounds;
   const p = (7 - source.on) / 6;
   let successes = [1];
   for (let i = 0; i < source.dice; i++) successes = convolve(successes, [1 - p, p]);
-  const perSuccess = diceDistribution(parseDice(source.perSuccess));
+  const perSuccess = thin(diceDistribution(parseDice(source.perSuccess)), feelNoPainFails(defender));
 
   let unsaved = [0];
   let row = [1];
@@ -112,7 +138,7 @@ function stateIndex(defender: DefenderProfile, modelsLeft: number, woundsLeft: n
   return modelsLeft === 0 ? 0 : 1 + (modelsLeft - 1) * defender.wounds + (woundsLeft - 1);
 }
 
-/** Apply one unsaved wound (one damage roll) to the state distribution. */
+/** Apply one unsaved wound (one damage roll of at least 1, see WeaponKernel.damage) to the state distribution. */
 function step(state: StateVector, damage: number[], defender: DefenderProfile): StateVector {
   const W = defender.wounds;
   const next = new Float64Array(state.length);

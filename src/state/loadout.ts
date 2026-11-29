@@ -1,6 +1,7 @@
-import { noModifiers, type Army, type AttackConditions, type AttackerSelection, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type DefenderSelection, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
+import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderProfile, type DefenderSelection, type KeywordRef, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
+import { keywordRefs } from './keywords';
 import { byName, pickStats } from './presets';
-import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext } from './unitAbilities';
+import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext, type CoreAbilityGrant } from './unitAbilities';
 
 /** How many of a weapon a unit carries when it is first picked: units usually start at 5 models. */
 export const DEFAULT_WEAPON_COUNT = 5;
@@ -60,6 +61,19 @@ function validArmy(armyId: string | null, armies: readonly Army[], units: readon
   return armyChoices(armies, units).some((c) => c.id === armyId) ? armyId : defaultArmyId(armies, units);
 }
 
+/** The detachments of `army` whose ids are in `ids`, in the army's order (none without an army). */
+export function selectedDetachments(army: Army | null | undefined, ids: readonly string[]): Detachment[] {
+  return army ? army.detachments.filter((d) => ids.includes(d.id)) : [];
+}
+
+/** `ids` kept to the detachments of army `armyId`, de-duplicated, in the army's order. */
+function validDetachments(ids: readonly string[], armyId: string | null, armies: readonly Army[]): string[] {
+  return selectedDetachments(
+    armies.find((a) => a.id === armyId),
+    ids,
+  ).map((d) => d.id);
+}
+
 /**
  * The units that can lead `unit` on the main page: the other units of its army (or of "No army")
  * with at least one ability for the unit they lead, by name.
@@ -73,7 +87,8 @@ export function leaderChoices(unit: Unit, armies: readonly Army[], units: readon
  * Bring the attacker in line with the armies and units, in place (after loading, or after the
  * Units tab changed something): a deleted unit is unpicked, the army follows the picked unit,
  * the loadout follows the unit's weapons (syncLoadout), and a leader that is gone, in another
- * army or can no longer lead is dropped.
+ * army or can no longer lead is dropped. Ticked detachments that the (reconciled) army doesn't
+ * have are dropped too.
  */
 export function reconcileAttacker(sel: AttackerSelection, armies: readonly Army[], units: readonly Unit[]): void {
   const unit = units.find((u) => u.id === sel.unitId);
@@ -87,6 +102,7 @@ export function reconcileAttacker(sel: AttackerSelection, armies: readonly Army[
     sel.rows = [];
     sel.armyId = validArmy(sel.armyId, armies, units);
   }
+  sel.detachmentIds = validDetachments(sel.detachmentIds, sel.armyId, armies);
 }
 
 /** As reconcileAttacker, for the defender (which has no loadout). */
@@ -98,6 +114,7 @@ export function reconcileDefender(sel: DefenderSelection, armies: readonly Army[
     sel.unitId = null;
     sel.armyId = validArmy(sel.armyId, armies, units);
   }
+  sel.detachmentIds = validDetachments(sel.detachmentIds, sel.armyId, armies);
 }
 
 /** The carried rows with their weapons, in firing order. Rows whose weapon is missing are skipped. */
@@ -114,8 +131,8 @@ export interface LoadoutAbilities {
   abilities: readonly UnitAbility[];
   /** The ids of the abilities switched on by hand. */
   toggles: readonly string[];
-  /** The defender's keywords, or null without a defender. */
-  keywords: readonly DefenderKeyword[] | null;
+  /** The defender's keywords, built-in and custom (keywordRefs), or null without a defender. */
+  keywords: readonly KeywordRef[] | null;
   /** The Settings thresholds for "Re-roll damage" (the defaults when left out). */
   damageRerolls?: DamageRerollThresholds;
   /**
@@ -127,7 +144,7 @@ export interface LoadoutAbilities {
 
 /** The context for the defender's abilities: the same toggles and conditions, with the attacker as their "target". */
 export function defenseContext(ctx: AbilityContext, attacker: Unit): AbilityContext {
-  return { ...ctx, keywords: attacker.keywords };
+  return { ...ctx, keywords: keywordRefs(attacker) };
 }
 
 /**
@@ -153,9 +170,23 @@ export function resolveLoadout(unit: Unit, rows: readonly LoadoutRow[], conditio
   });
 }
 
-/** The engine's defender: the unit's stat line with `models` models. Shares no arrays with the unit. */
-export function defenderOf(unit: Unit, models: number): DefenderProfile {
-  return { models, toughness: unit.toughness, save: unit.save, invuln: unit.invuln, wounds: unit.wounds, keywords: [...unit.keywords] };
+/**
+ * The engine's defender: the unit's stat line with `models` models. Shares no arrays with the
+ * unit. With `granted` (see grantedCoreAbilities) the core abilities its rules grant are merged
+ * in: Stealth from the unit or a rule, and the best Feel No Pain of the unit's own and the rules'.
+ */
+export function defenderOf(unit: Unit, models: number, granted?: CoreAbilityGrant<unknown>): DefenderProfile {
+  const ruleFnp = granted?.feelNoPain?.on ?? null;
+  return {
+    models,
+    toughness: unit.toughness,
+    save: unit.save,
+    invuln: unit.invuln,
+    wounds: unit.wounds,
+    keywords: [...unit.keywords],
+    stealth: unit.stealth || (granted?.stealth.length ?? 0) > 0,
+    feelNoPain: ruleFnp === null ? unit.feelNoPain : unit.feelNoPain === null ? ruleFnp : Math.min(unit.feelNoPain, ruleFnp),
+  };
 }
 
 /**

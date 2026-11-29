@@ -1,6 +1,6 @@
-import { MONSTER_VEHICLE, copyAbilities, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type RerollKind, type RollModifiers, type WeaponAbilities, type WeaponProfile } from '../types';
+import { ANTI_KEYWORDS, MONSTER_VEHICLE, copyAbilities, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type RerollKind, type RollModifiers, type WeaponAbilities, type WeaponProfile, type WeaponType } from '../types';
 import { convolve, diceDistribution, parseDice, repeatDice, rollDice, rollDiceSum, tryParseDice, type DiceExpr } from './dice';
-import type { Rng } from './rng';
+import { d6, type Rng } from './rng';
 
 /** A roll target above 6 can never be met. */
 export const IMPOSSIBLE = 7;
@@ -62,8 +62,8 @@ export interface AttackContext {
   /** Extra attacks per model from Blast / Cleave / Rapid Fire, rolled on top of `attacks`. */
   bonusAttacks: DiceExpr[];
   /**
-   * Added to the hit roll (abilities), already capped at -1 / +1. It moves the roll against
-   * BS / WS only: critical hits use the unmodified roll.
+   * Added to the hit roll (abilities, -1 for a ranged weapon against Stealth), already capped at
+   * -1 / +1. It moves the roll against BS / WS only: critical hits use the unmodified roll.
    */
   hitModifier: number;
   /**
@@ -114,9 +114,89 @@ export function bonusDamage(weapon: Pick<WeaponProfile, 'abilities' | 'condition
 
 const capModifier = (total: number) => Math.max(-MAX_ROLL_MODIFIER, Math.min(MAX_ROLL_MODIFIER, total));
 
-/** The hit roll modifier from abilities, capped at -1 / +1. */
-export function hitModifier(weapon: Pick<WeaponProfile, 'modifiers'>): number {
-  return capModifier(weapon.modifiers.hit);
+/**
+ * Stealth: a defender with it always has the benefit of cover, which gives ranged attacks against
+ * it -1 to hit. Returns what it subtracts from the hit roll of `weapon` (1 or 0); a weapon without
+ * a type counts as ranged.
+ */
+export function stealthPenalty(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): number {
+  return wouldStealth(weapon, defender) && stealthIgnoredBy(weapon, defender) === null ? 1 : 0;
+}
+
+/** What a weapon's hit modifier depends on: its type, its modifiers and the abilities that ignore them. */
+type HitWeapon = { type?: WeaponType; abilities?: Pick<WeaponAbilities, 'ignoresCover' | 'ignoresHitModifiers'> };
+
+const wouldStealth = (weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>) => defender?.stealth === true && (weapon.type ?? 'ranged') === 'ranged';
+
+/**
+ * Why the defender's Stealth gives `weapon` no -1 to hit although it would (a ranged weapon
+ * against Stealth): Ignores Cover (named first when it has both) or Ignores hit modifiers; null
+ * when Stealth applies or doesn't concern it.
+ */
+export function stealthIgnoredBy(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): 'ignoresCover' | 'ignoresHitModifiers' | null {
+  if (!wouldStealth(weapon, defender)) return null;
+  if (weapon.abilities?.ignoresCover) return 'ignoresCover';
+  if (weapon.abilities?.ignoresHitModifiers) return 'ignoresHitModifiers';
+  return null;
+}
+
+/**
+ * The hit roll modifier from abilities and the defender's Stealth (ranged only, not with Ignores
+ * Cover), capped at -1 / +1. With Ignores hit modifiers the penalties are ignored and the bonuses
+ * kept: Stealth drops out and a net negative from abilities becomes 0. (Abilities are summed
+ * before this, so a +1 and a -1 from abilities cancel out first.)
+ */
+export function hitModifier(weapon: Pick<WeaponProfile, 'modifiers'> & HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): number {
+  const total = weapon.modifiers.hit - stealthPenalty(weapon, defender);
+  return capModifier(weapon.abilities?.ignoresHitModifiers ? Math.max(0, total) : total);
+}
+
+/**
+ * How much Ignores hit modifiers takes off the hit roll's penalties for `weapon`: the Stealth -1
+ * it ignores plus a net negative from abilities (before the cap); 0 without the ability.
+ */
+export function ignoredHitPenalty(weapon: Pick<WeaponProfile, 'modifiers'> & HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): number {
+  if (!weapon.abilities?.ignoresHitModifiers) return 0;
+  return (stealthIgnoredBy(weapon, defender) === 'ignoresHitModifiers' ? 1 : 0) + Math.max(0, -weapon.modifiers.hit);
+}
+
+/** Feel No Pain X+ of the defender when it is usable (a whole number 2–6), else null. */
+export function feelNoPainOn(defender: Pick<DefenderProfile, 'feelNoPain'>): number | null {
+  const x = defender.feelNoPain;
+  return x !== null && Number.isInteger(x) && x >= 2 && x <= 6 ? x : null;
+}
+
+/** P(a wound that would be lost is lost after all): (X − 1)/6 with Feel No Pain X+, 1 without. */
+export function feelNoPainFails(defender: Pick<DefenderProfile, 'feelNoPain'>): number {
+  const x = feelNoPainOn(defender);
+  return x === null ? 1 : (x - 1) / 6;
+}
+
+/** Roll Feel No Pain for `wounds` wounds the defender would lose: how many it loses after all. */
+export function rollFeelNoPain(wounds: number, defender: Pick<DefenderProfile, 'feelNoPain'>, rng: Rng): number {
+  const x = feelNoPainOn(defender);
+  if (x === null) return wounds;
+  let lost = 0;
+  for (let i = 0; i < wounds; i++) if (d6(rng) < x) lost++;
+  return lost;
+}
+
+/**
+ * Binomial thinning: `pmf` is the distribution of a count, and each counted item is kept
+ * independently with probability `keep`. Returns the distribution of the kept count:
+ *   out[j] = Σ_k pmf[k] · C(k, j) · keep^j · (1 − keep)^(k − j).
+ * Used for Feel No Pain: damage points (or mortal wounds) each lost with P = (X − 1)/6.
+ */
+export function thin(pmf: number[], keep: number): number[] {
+  if (keep >= 1) return [...pmf];
+  const out = new Array<number>(pmf.length).fill(0);
+  let row = [1];
+  for (let k = 0; k < pmf.length; k++) {
+    if (k > 0) row = convolve(row, [1 - keep, keep]);
+    if (pmf[k] === 0) continue;
+    for (let j = 0; j < row.length; j++) out[j] += pmf[k] * row[j];
+  }
+  return out;
 }
 
 /** The wound roll modifier: +1 for Lance while charging plus abilities, capped at -1 / +1. */
@@ -167,7 +247,8 @@ function criticalThresholds(modifiers: RollModifiers): { hit: number; wound: num
  */
 export function antiCriticalWound(abilities: Pick<WeaponAbilities, 'anti'>, keywords: readonly DefenderKeyword[]): number | null {
   let best: number | null = null;
-  for (const keyword of keywords) {
+  for (const keyword of ANTI_KEYWORDS) {
+    if (!keywords.includes(keyword)) continue;
     const y = abilities.anti[keyword];
     if (y !== undefined && (best === null || y < best)) best = y;
   }
@@ -175,8 +256,8 @@ export function antiCriticalWound(abilities: Pick<WeaponAbilities, 'anti'>, keyw
 }
 
 /** Whether a target with these keywords is a Monster or a Vehicle (null: no target, so neither). */
-export function isMonsterOrVehicle(keywords: readonly DefenderKeyword[] | null): boolean {
-  return keywords !== null && keywords.some((k) => MONSTER_VEHICLE.includes(k));
+export function isMonsterOrVehicle(keywords: readonly string[] | null): boolean {
+  return keywords !== null && keywords.some((k) => (MONSTER_VEHICLE as readonly string[]).includes(k));
 }
 
 /**
@@ -185,7 +266,7 @@ export function isMonsterOrVehicle(keywords: readonly DefenderKeyword[] | null):
  * switched off, and so dropped from that list. Without a target (null) or against any other
  * target, a copy of `abilities`. Never changes `abilities`.
  */
-export function abilitiesAgainst(abilities: WeaponAbilities, keywords: readonly DefenderKeyword[] | null): WeaponAbilities {
+export function abilitiesAgainst(abilities: WeaponAbilities, keywords: readonly string[] | null): WeaponAbilities {
   const out = copyAbilities(abilities);
   if (!isMonsterOrVehicle(keywords) || out.notVsMonsterVehicle.length === 0) return out;
   for (const key of out.notVsMonsterVehicle) {
@@ -269,7 +350,7 @@ export function createAttackContext(weapon: WeaponProfile, defender: DefenderPro
     devastatingWounds: abilities.devastatingWounds,
     bonusAttacks: bonusAttacks(weapon, defender),
     // Torrent makes no hit roll: nothing to modify or re-roll.
-    hitModifier: torrent ? 0 : hitModifier(weapon),
+    hitModifier: torrent ? 0 : hitModifier(weapon, defender),
     woundModifier: woundModifier(weapon),
     rerollHits: torrent ? 'none' : weapon.modifiers.rerollHits,
     rerollWounds: strongerReroll(abilities.twinLinked ? 'failed' : 'none', weapon.modifiers.rerollWounds),

@@ -1,6 +1,6 @@
 import { h } from './dom';
 
-export type DrawerTab = 'units' | 'settings';
+export type DrawerTab = 'armies' | 'units' | 'keywords' | 'settings';
 
 export interface DrawerPanel {
   tab: DrawerTab;
@@ -55,6 +55,7 @@ export class Drawer {
         h('div', { class: 'drawer-head' }, h('h2', { id: titleId }, 'Configuration'), close),
         tablist,
         panelHost,
+        h('footer', { class: 'drawer-foot' }, `Version ${__APP_VERSION__}`),
       ),
     );
 

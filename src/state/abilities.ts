@@ -1,4 +1,4 @@
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, RESTRICTABLE_ABILITIES, type AttackConditions, type DefenderKeyword, type RestrictableAbility, type WeaponAbilities } from '../types';
+import { ANTI_KEYWORDS, KEYWORD_NAMES, RESTRICTABLE_ABILITIES, type AttackConditions, type AntiKeyword, type RestrictableAbility, type WeaponAbilities } from '../types';
 
 export type AbilityKey = keyof WeaponAbilities;
 
@@ -13,7 +13,7 @@ export interface ActiveAbility {
   /** Set for abilities with an X, whose chip can be clicked to change X. */
   valueKey?: ValueAbilityKey;
   /** Set for Anti-X Y+: the keywords that share this Y (one chip), in display order. */
-  anti?: { keywords: DefenderKeyword[]; value: number };
+  anti?: { keywords: AntiKeyword[]; value: number };
   /** Set for abilities that only work under an attack condition (Rapid Fire, Melta, Lance). */
   condition?: keyof AttackConditions;
   /** Set for abilities that don't apply against Monster or Vehicle targets (`notVsMonsterVehicle`). */
@@ -48,7 +48,7 @@ export interface ValueAbilityChoice extends BaseChoice {
 
 /** Anti-X Y+ for one keyword: picking it asks for Y first, then stores it with `withAntiValue`. */
 export interface AntiAbilityChoice extends BaseChoice {
-  keyword: DefenderKeyword;
+  keyword: AntiKeyword;
 }
 
 /** An entry in the "Add ability…" dropdown. */
@@ -89,23 +89,25 @@ const DESCRIPTIONS = {
   lance: 'Adds 1 to the wound roll if the bearer charged this turn.',
   twinLinked: 'A failed wound roll is re-rolled once.',
   torrent: 'Every attack hits automatically: no hit roll is made, so the weapon has no BS / WS and scores no critical hits.',
+  ignoresCover: 'The target does not get the benefit of cover against these attacks, so its Stealth gives no -1 to hit.',
+  ignoresHitModifiers: 'Ignores any or all modifiers to the hit roll: penalties (like Stealth or -1 to hit) are ignored, bonuses still count.',
 };
 
 /** The attack condition each conditional ability needs. */
 const CONDITIONS: Partial<Record<keyof WeaponAbilities, keyof AttackConditions>> = { rapidFire: 'halfRange', melta: 'halfRange', lance: 'charged' };
 
 /** "Vehicle", "Vehicle or Monster", "Vehicle, Monster or Fly". */
-function keywordList(keywords: DefenderKeyword[]): string {
+function keywordList(keywords: AntiKeyword[]): string {
   const names = keywords.map((k) => KEYWORD_NAMES[k]);
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`;
 }
 
 /** "Anti-Vehicle/Monster": the name of an Anti chip, without Y. */
-export function antiName(keywords: DefenderKeyword[]): string {
+export function antiName(keywords: AntiKeyword[]): string {
   return `Anti-${keywords.map((k) => KEYWORD_NAMES[k]).join('/')}`;
 }
 
-const antiChoice = (keyword: DefenderKeyword): AntiAbilityChoice => ({
+const antiChoice = (keyword: AntiKeyword): AntiAbilityChoice => ({
   value: `anti-${keyword}`,
   label: `${antiName([keyword])} Y+…`,
   description: DESCRIPTIONS.anti(KEYWORD_NAMES[keyword], 'Y+'),
@@ -153,7 +155,7 @@ export const ABILITY_CHOICES: AbilityChoice[] = [
     isActive: (a) => a.devastatingWounds,
     apply: (a) => withLimit({ ...a, devastatingWounds: true }, 'devastatingWounds', true),
   },
-  ...DEFENDER_KEYWORDS.map(antiChoice),
+  ...ANTI_KEYWORDS.map(antiChoice),
   valueChoice('blast', 'blast', DESCRIPTIONS.blast('X')),
   valueChoice('cleave', 'cleave', DESCRIPTIONS.cleave('X')),
   valueChoice('rapidFire', 'rapid-fire', DESCRIPTIONS.rapidFire('X')),
@@ -178,6 +180,20 @@ export const ABILITY_CHOICES: AbilityChoice[] = [
     description: DESCRIPTIONS.torrent,
     isActive: (a) => a.torrent,
     apply: (a) => ({ ...a, torrent: true }),
+  },
+  {
+    value: 'ignores-cover',
+    label: 'Ignores Cover',
+    description: DESCRIPTIONS.ignoresCover,
+    isActive: (a) => a.ignoresCover,
+    apply: (a) => ({ ...a, ignoresCover: true }),
+  },
+  {
+    value: 'ignores-hit-modifiers',
+    label: 'Ignores hit modifiers',
+    description: DESCRIPTIONS.ignoresHitModifiers,
+    isActive: (a) => a.ignoresHitModifiers,
+    apply: (a) => ({ ...a, ignoresHitModifiers: true }),
   },
 ];
 
@@ -232,6 +248,8 @@ export function activeAbilities(a: WeaponAbilities): ActiveAbility[] {
   if (a.lance) out.push({ key: 'lance', label: 'Lance', description: DESCRIPTIONS.lance, condition: 'charged' });
   if (a.twinLinked) out.push({ key: 'twinLinked', label: 'Twin-linked', description: DESCRIPTIONS.twinLinked });
   if (a.torrent) out.push({ key: 'torrent', label: 'Torrent', description: DESCRIPTIONS.torrent });
+  if (a.ignoresCover) out.push({ key: 'ignoresCover', label: 'Ignores Cover', description: DESCRIPTIONS.ignoresCover });
+  if (a.ignoresHitModifiers) out.push({ key: 'ignoresHitModifiers', label: 'Ignores hit modifiers', description: DESCRIPTIONS.ignoresHitModifiers });
   return out;
 }
 
@@ -239,9 +257,9 @@ export function activeAbilities(a: WeaponAbilities): ActiveAbility[] {
  * The Anti abilities grouped by Y: keywords with the same Y share one entry. Keywords keep
  * their display order, and groups are ordered by their first keyword.
  */
-function antiGroups(a: WeaponAbilities): { keywords: DefenderKeyword[]; value: number }[] {
-  const groups = new Map<number, DefenderKeyword[]>();
-  for (const keyword of DEFENDER_KEYWORDS) {
+function antiGroups(a: WeaponAbilities): { keywords: AntiKeyword[]; value: number }[] {
+  const groups = new Map<number, AntiKeyword[]>();
+  for (const keyword of ANTI_KEYWORDS) {
     const y = a.anti[keyword];
     if (y === undefined) continue;
     const group = groups.get(y);
@@ -260,14 +278,14 @@ export function withoutAbility(a: WeaponAbilities, key: AbilityKey): WeaponAbili
 }
 
 /** The abilities with Anti-X Y+ set (or replaced) to `y` for every keyword in `keywords`. */
-export function withAntiValue(a: WeaponAbilities, keywords: readonly DefenderKeyword[], y: number): WeaponAbilities {
+export function withAntiValue(a: WeaponAbilities, keywords: readonly AntiKeyword[], y: number): WeaponAbilities {
   const anti = { ...a.anti };
   for (const keyword of keywords) anti[keyword] = y;
   return { ...a, anti };
 }
 
 /** The abilities without Anti for any of `keywords`. */
-export function withoutAnti(a: WeaponAbilities, keywords: readonly DefenderKeyword[]): WeaponAbilities {
+export function withoutAnti(a: WeaponAbilities, keywords: readonly AntiKeyword[]): WeaponAbilities {
   const anti = { ...a.anti };
   for (const keyword of keywords) delete anti[keyword];
   return { ...a, anti };
@@ -294,12 +312,14 @@ export function sameAbilities(a: WeaponAbilities, b: WeaponAbilities): boolean {
     a.lance === b.lance &&
     a.twinLinked === b.twinLinked &&
     a.torrent === b.torrent &&
+    a.ignoresCover === b.ignoresCover &&
+    a.ignoresHitModifiers === b.ignoresHitModifiers &&
     sameValue('sustainedHits') &&
     sameValue('blast') &&
     sameValue('cleave') &&
     sameValue('rapidFire') &&
     sameValue('melta') &&
-    DEFENDER_KEYWORDS.every((k) => a.anti[k] === b.anti[k]) &&
+    ANTI_KEYWORDS.every((k) => a.anti[k] === b.anti[k]) &&
     RESTRICTABLE_ABILITIES.every((k) => isLimited(a, k) === isLimited(b, k))
   );
 }

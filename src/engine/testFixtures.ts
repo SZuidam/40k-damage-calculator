@@ -15,8 +15,16 @@ export function weapon(
   return { id: name, name, type: 'ranged', models, attacks, skill, strength, ap, damage, abilities: { ...noAbilities(), ...abilities }, conditions: { ...noConditions(), ...conditions }, modifiers: { ...noModifiers(), ...modifiers } };
 }
 
-export function defender(models: number, toughness: number, save: number, wounds: number, invuln: number | null = null, keywords: DefenderKeyword[] = []): DefenderProfile {
-  return { models, toughness, save, invuln, wounds, keywords };
+export function defender(
+  models: number,
+  toughness: number,
+  save: number,
+  wounds: number,
+  invuln: number | null = null,
+  keywords: DefenderKeyword[] = [],
+  core: Partial<Pick<DefenderProfile, 'stealth' | 'feelNoPain'>> = {},
+): DefenderProfile {
+  return { models, toughness, save, invuln, wounds, keywords, stealth: false, feelNoPain: null, ...core };
 }
 
 export const boltRifles = weapon('Bolt rifles', 5, '2', 3, 4, -1, '1');

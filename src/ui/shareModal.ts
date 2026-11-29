@@ -1,15 +1,21 @@
 import { uid } from '../state/ids';
+import { keywordName, sortKeywordRefs } from '../state/keywords';
 import { statLine } from '../state/presets';
 import { applyImport, buildShareFile, parseShareText, planImport, serializeShareFile, type ConflictPolicy, type ImportItem, type ImportSummary, type ShareData, type ShareState } from '../state/share';
 import { groupUnits } from '../state/units';
-import type { UnitStats } from '../types';
+import type { CustomKeyword, Unit, UnitStats } from '../types';
 import { h } from './dom';
 import { openModal } from './modal';
 
-/** "T4 · Sv 3+ · W2 · Infantry · 2 weapons", for a saved or an imported unit. */
-function unitDetail(u: UnitStats & { weapons: unknown[] }): string {
+/** "T4 · Sv 3+ · W2 · Infantry, Gravis · 2 weapons", for a saved or an imported unit (`custom`: the names of its own keywords). */
+function unitDetail(u: UnitStats & { weapons: unknown[] }, custom: readonly string[] = []): string {
   const count = u.weapons.length;
-  return `${statLine(u)} · ${count === 0 ? 'no weapons' : `${count} weapon${count === 1 ? '' : 's'}`}`;
+  return `${statLine(u, custom)} · ${count === 0 ? 'no weapons' : `${count} weapon${count === 1 ? '' : 's'}`}`;
+}
+
+/** The names of a saved unit's own keywords, in the keyword list's order. */
+function customNames(u: Unit, keywords: readonly CustomKeyword[] = []): string[] {
+  return sortKeywordRefs(u.customKeywords, keywords).map((id) => keywordName(id, keywords));
 }
 
 // ---------- checkbox picker ----------
@@ -111,7 +117,7 @@ export function openExportModal(state: ShareState): Promise<void> {
       const picker = itemPicker(
         groups.map((g) => ({
           title: g.army?.name ?? 'No army',
-          entries: g.units.map((u) => ({ key: u.id, name: u.name, detail: unitDetail(u), checked: true })),
+          entries: g.units.map((u) => ({ key: u.id, name: u.name, detail: unitDetail(u, customNames(u, state.keywords)), checked: true })),
         })),
         () => sync(),
       );
@@ -150,7 +156,7 @@ export function openExportModal(state: ShareState): Promise<void> {
         h(
           'div',
           { class: 'modal-body' },
-          h('p', { class: 'modal-hint' }, 'Choose the units to share. Each unit takes its stats, keywords, weapons, abilities and the name of its army along, plus the rules of that army.'),
+          h('p', { class: 'modal-hint' }, 'Choose the units to share. Each unit takes its stats, keywords, weapons, abilities and the name of its army along, plus the rules and detachments of that army.'),
           picker.element,
           status,
         ),
@@ -181,7 +187,7 @@ function itemTag(item: ImportItem): PickerEntry['tag'] {
   }
 }
 
-function summaryText({ added, renamed, replaced, armies, armyRules }: ImportSummary): string {
+function summaryText({ added, renamed, replaced, armies, armyRules, detachments, keywords }: ImportSummary): string {
   const parts = [
     added > 0 ? `${added} added` : '',
     renamed > 0 ? `${renamed} added under a new name` : '',
@@ -191,7 +197,9 @@ function summaryText({ added, renamed, replaced, armies, armyRules }: ImportSumm
   if (total === 0) return 'Nothing was imported.';
   const created = armies > 0 ? ` Created ${armies} new arm${armies === 1 ? 'y' : 'ies'}.` : '';
   const rules = armyRules > 0 ? ` Added or updated ${armyRules} army rule${armyRules === 1 ? '' : 's'}.` : '';
-  return `Imported ${total} unit${total === 1 ? '' : 's'}: ${parts.join(', ')}.${created}${rules}`;
+  const detachmentText = detachments > 0 ? ` Added or updated ${detachments} detachment${detachments === 1 ? '' : 's'}.` : '';
+  const keywordText = keywords > 0 ? ` Added ${keywords} keyword${keywords === 1 ? '' : 's'}.` : '';
+  return `Imported ${total} unit${total === 1 ? '' : 's'}: ${parts.join(', ')}.${created}${rules}${detachmentText}${keywordText}`;
 }
 
 /** "Import…": paste or open an export, review what it contains, and add the chosen items. */
@@ -272,7 +280,7 @@ export function openImportModal(ctx: ImportContext): Promise<void> {
               .map((item) => ({
                 key: keyOf(item),
                 name: item.name,
-                detail: unitDetail(data.units[item.index]),
+                detail: unitDetail(data.units[item.index], data.units[item.index].customKeywords),
                 checked: item.status === 'new' || item.status === 'conflict',
                 disabled: item.status === 'duplicate' || item.status === 'invalid',
                 tag: itemTag(item),

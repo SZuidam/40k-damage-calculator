@@ -1,17 +1,20 @@
 import './style.css';
 import { optimiseOrder, type OptimiseResult } from './engine/optimise';
 import { simulate } from './engine/simulate';
-import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newLoadout, reconcileAttacker, reconcileDefender, reorderCarried, resolveLoadout, unitsOfArmy } from './state/loadout';
+import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newLoadout, reconcileAttacker, reconcileDefender, reorderCarried, resolveLoadout, selectedDetachments, unitsOfArmy } from './state/loadout';
 import { bannerCss, loadBanners, pruneBanners, saveBanners } from './state/banners';
+import { keywordNames, keywordRefs } from './state/keywords';
 import { loadState, saveState } from './state/storage';
-import { abilitiesFor, activeFor, defensiveAbilitiesFor, mortalWoundSources, pruneToggles, type AbilityContext, type SourcedAbility } from './state/unitAbilities';
+import { abilitiesFor, activeFor, allAbilities, defensiveAbilitiesFor, grantedCoreAbilities, mortalWoundSources, pruneToggles, type AbilityContext, type SourcedAbility } from './state/unitAbilities';
 import { MAX_DAMAGE_REROLL_BELOW, type MortalWoundSource, type StoredWeapon, type Unit, type WeaponProfile } from './types';
 import { renderAbilitiesLine } from './ui/abilitiesLine';
+import { ArmiesPanel } from './ui/armiesPanel';
 import { renderAttackerModels } from './ui/attackerModels';
 import { renderAttackConditions } from './ui/conditionsForm';
 import { renderDefenderPanel } from './ui/defenderPanel';
 import { field, h, numberValue, select, setFieldError } from './ui/dom';
 import { Drawer } from './ui/drawer';
+import { KeywordsPanel } from './ui/keywordsPanel';
 import { LoadoutRows } from './ui/loadoutRows';
 import { createResultsView } from './ui/results';
 import { openExportModal, openImportModal } from './ui/shareModal';
@@ -45,29 +48,34 @@ const findUnit = (id: string | null): Unit | undefined => state.units.find((u) =
 const attackingUnit = () => findUnit(state.attacker.unitId);
 const defendingUnit = () => findUnit(state.defender.unitId);
 const leadingUnit = () => findUnit(state.attacker.leaderId);
+const findArmy = (id: string | null) => state.armies.find((a) => a.id === id);
+/** Names keyword references: the list is mutated in place, so this always reads the current names. */
+const names = keywordNames(state.keywords);
+const keywordIds = () => state.keywords.map((k) => k.id);
 
-/** Every unit, leader and army ability that can apply to the attack (empty without an attacker). */
+/** Every unit, leader, army and ticked detachment ability that can apply to the attack (empty without an attacker). */
 function attackAbilities(): SourcedAbility[] {
   const unit = attackingUnit();
   if (!unit) return [];
-  const armyId = armyOf(unit, state.armies);
-  return abilitiesFor(unit, leadingUnit(), state.armies.find((a) => a.id === armyId));
+  const army = findArmy(armyOf(unit, state.armies));
+  return abilitiesFor(unit, leadingUnit(), army, selectedDetachments(army, state.attacker.detachmentIds));
 }
 
-/** The toggles and the target, which decide whether an ability is active. */
+/** The toggles and the target (its built-in and custom keywords), which decide whether an ability is active. */
 function abilityContext(): AbilityContext {
-  return { conditions: state.conditions, toggles: state.toggles, keywords: defendingUnit()?.keywords ?? null };
+  const defender = defendingUnit();
+  return { conditions: state.conditions, toggles: state.toggles, keywords: defender ? keywordRefs(defender) : null };
 }
 
 /** The abilities active for `weapon`'s attacks. */
 const activeAbilitiesFor = (weapon: StoredWeapon) => activeFor(attackAbilities(), weapon.type, abilityContext());
 
-/** The defending unit's abilities and army rules with a defensive effect (empty without a defender). */
+/** The defending unit's abilities, army rules and ticked detachment rules with a defensive effect (empty without a defender). */
 function defenseAbilities(): SourcedAbility[] {
   const unit = defendingUnit();
   if (!unit) return [];
-  const armyId = armyOf(unit, state.armies);
-  return defensiveAbilitiesFor(unit, state.armies.find((a) => a.id === armyId));
+  const army = findArmy(armyOf(unit, state.armies));
+  return defensiveAbilitiesFor(unit, army, selectedDetachments(army, state.defender.detachmentIds));
 }
 
 /** The context for the defender's abilities: their "target" is the attacking unit (no keywords without one). */
@@ -75,6 +83,12 @@ function defenseAbilityContext(): AbilityContext {
   const unit = attackingUnit();
   return unit ? defenseContext(abilityContext(), unit) : { ...abilityContext(), keywords: null };
 }
+
+/** The core abilities (Stealth, Feel No Pain) the defender's active rules grant it, with the rules they come from. */
+const grantedToDefender = () => grantedCoreAbilities(defenseAbilities(), defenseAbilityContext());
+
+/** Engine input for the defender: `unit` with its number of models and the core abilities its rules grant. */
+const effectiveDefender = (unit: Unit) => defenderOf(unit, state.defender.models, grantedToDefender());
 
 /** The carried weapons of the attacking unit, in firing order (empty without a unit). */
 function carried() {
@@ -112,11 +126,24 @@ function attackerMortals(): MortalWoundSource[] {
   return mortalWoundSources(attackAbilities().map((a) => a.ability), abilityContext(), dice);
 }
 
-/** The first ability of the attack that is invalid (only from a bad save or import), with whose it is. */
+/**
+ * Where to fix the first invalid ability of the attack (only from a bad save or import): "the
+ * abilities of X under ☰ → Units", "the army rules of X under ☰ → Armies" or "the rules of the
+ * detachment X under ☰ → Armies".
+ */
 function invalidAbility(): string | undefined {
   const bySource = new Map<string, SourcedAbility[]>();
-  for (const a of [...attackAbilities(), ...defenseAbilities()]) bySource.set(a.from, [...(bySource.get(a.from) ?? []), a]);
-  for (const [from, list] of bySource) if (validateAbilities(list.map((a) => a.ability)) !== undefined) return from;
+  for (const a of [...attackAbilities(), ...defenseAbilities()]) {
+    const key = `${a.origin}:${a.from}`;
+    bySource.set(key, [...(bySource.get(key) ?? []), a]);
+  }
+  for (const list of bySource.values()) {
+    if (validateAbilities(list.map((a) => a.ability), keywordIds()) === undefined) continue;
+    const { origin, from } = list[0];
+    if (origin === 'army' || origin === 'defenderArmy') return `the army rules of ${from} under ☰ → Armies`;
+    if (origin === 'detachment' || origin === 'defenderDetachment') return `the rules of the detachment ${from} under ☰ → Armies`;
+    return `the abilities of ${from} under ☰ → Units`;
+  }
   return undefined;
 }
 
@@ -124,7 +151,7 @@ const carriedValid = () => carried().every(({ row, weapon }) => !hasErrors(valid
 
 function defenderValid(): boolean {
   const unit = defendingUnit();
-  return unit !== undefined && !hasErrors(validateDefender(defenderOf(unit, state.defender.models)));
+  return unit !== undefined && !hasErrors(validateDefender(effectiveDefender(unit)));
 }
 
 /** Why Simulate is disabled, or '' when it isn't. */
@@ -137,7 +164,7 @@ function blockedReason(): string {
   if (!carriedValid()) return 'Fix the highlighted weapons to simulate.';
   if (validateAttackerModels(state.attacker.models) !== undefined) return 'Fix the attacker’s Models to simulate.';
   const badAbilities = invalidAbility();
-  if (badAbilities !== undefined) return `Fix the abilities of ${badAbilities} under ☰ → Units to simulate.`;
+  if (badAbilities !== undefined) return `Fix ${badAbilities} to simulate.`;
   if (!defendingUnit()) return 'Pick a defending unit to simulate.';
   if (!defenderValid()) return 'Fix the defender to simulate.';
   if (validateIterations(state.iterations) !== undefined) return 'Set a valid number of iterations under ☰ → Settings to simulate.';
@@ -151,6 +178,8 @@ function onInputsChanged(): void {
   // the Anti markers on its keywords, Rapid Fire, Melta and Lance on the attack conditions,
   // unit abilities on the conditions, ability toggles, target and ticked weapons.
   loadoutRows.refreshStats();
+  // Stealth and Feel No Pain from the defender's rules follow ticked detachments, toggles and the attacker.
+  defenderPanel.render();
   renderBanners();
   const carriedTypes = carried().map(({ weapon }) => weapon.type);
   abilitiesLine.update(attackAbilities(), carriedTypes, abilityContext());
@@ -170,13 +199,16 @@ function onInputsChanged(): void {
   scheduleOptimise();
 }
 
-/** The Units tab changed armies or units: follow them on the main page (a deleted unit is unpicked, weapons sync). */
+/**
+ * The Armies or Units tab changed armies or units: follow them on the main page (a deleted unit
+ * is unpicked, weapons sync, deleted detachments are unticked).
+ */
 function onUnitsChanged(): void {
   reconcileAttacker(state.attacker, state.armies, state.units);
   reconcileDefender(state.defender, state.armies, state.units);
   // Forget the toggles of abilities that were deleted or are no longer switched on by hand,
   // and the banners of deleted units.
-  pruneToggles(state.toggles, [...state.armies, ...state.units].flatMap((x) => x.abilities));
+  pruneToggles(state.toggles, allAbilities(state.armies, state.units));
   if (pruneBanners(banners, state.units.map((u) => u.id))) saveBanners(banners);
   attackerPicker.render();
   attackerModels.render();
@@ -200,7 +232,7 @@ function runOptimise(): void {
   if (blockedReason() !== '') return setOptimiseState('invalid');
   // Resolved index i is carried row i.
   // Mortal wounds always come first and aren't reordered.
-  lastOptimise = optimiseOrder(attackerWeapons(), defenderOf(defendingUnit()!, state.defender.models), undefined, attackerMortals());
+  lastOptimise = optimiseOrder(attackerWeapons(), effectiveDefender(defendingUnit()!), undefined, attackerMortals());
   setOptimiseState('ready');
 }
 
@@ -269,7 +301,7 @@ function runSimulation(): void {
   window.setTimeout(() => {
     const weapons = attackerWeapons();
     const mortals = attackerMortals();
-    const defender = defenderOf(defendingUnit()!, state.defender.models);
+    const defender = effectiveDefender(defendingUnit()!);
     const started = performance.now();
     const result = simulate(weapons, defender, state.iterations, undefined, mortals);
     const ms = Math.round(performance.now() - started);
@@ -292,6 +324,8 @@ const attackerPicker = new UnitPicker({
   selection: () => state.attacker,
   onArmyChange: (armyId) => {
     state.attacker.armyId = armyId;
+    // Detachments belong to an army: another army starts without any ticked.
+    state.attacker.detachmentIds = [];
     // The picked unit stays only when it belongs to the new army.
     if (!unitsOfArmy(state.units, state.armies, armyId).some((u) => u.id === state.attacker.unitId)) pickAttacker(null);
     attackerPicker.render();
@@ -301,6 +335,14 @@ const attackerPicker = new UnitPicker({
     pickAttacker(unitId);
     attackerPicker.render();
     onInputsChanged();
+  },
+  detachments: {
+    army: () => findArmy(state.attacker.armyId),
+    selected: () => state.attacker.detachmentIds,
+    onChange: (ids) => {
+      state.attacker.detachmentIds = ids;
+      onInputsChanged();
+    },
   },
   leader: {
     choices: () => {
@@ -349,14 +391,15 @@ function pickAttacker(unitId: string | null): void {
 // Situational: saved with the page state, but not part of a unit. Abilities switched on by hand
 // get their own toggle in the Abilities line under the conditions.
 renderAttackConditions($('attack-conditions'), { conditions: state.conditions, onChange: onInputsChanged });
-const abilitiesLine = renderAbilitiesLine($('attack-conditions'), { toggles: state.toggles, onToggle: onInputsChanged });
+const abilitiesLine = renderAbilitiesLine($('attack-conditions'), { toggles: state.toggles, onToggle: onInputsChanged, names });
 
 const loadoutRows = new LoadoutRows($('loadout'), state.attacker, {
   onChange: onInputsChanged,
   unit: attackingUnit,
   defender: () => {
+    // Stealth from a rule shows on the BS chips too.
     const unit = defendingUnit();
-    return unit ? { models: state.defender.models, keywords: unit.keywords } : undefined;
+    return unit ? effectiveDefender(unit) : undefined;
   },
   conditions: () => state.conditions,
   abilities: activeAbilitiesFor,
@@ -376,6 +419,7 @@ const defenderPicker = new UnitPicker({
   selection: () => state.defender,
   onArmyChange: (armyId) => {
     state.defender.armyId = armyId;
+    state.defender.detachmentIds = [];
     if (!unitsOfArmy(state.units, state.armies, armyId).some((u) => u.id === state.defender.unitId)) state.defender.unitId = null;
     defenderPicker.render();
     defenderPanel.render();
@@ -388,24 +432,57 @@ const defenderPicker = new UnitPicker({
     defenderPanel.render();
     onInputsChanged();
   },
+  detachments: {
+    army: () => findArmy(state.defender.armyId),
+    selected: () => state.defender.detachmentIds,
+    onChange: (ids) => {
+      state.defender.detachmentIds = ids;
+      onInputsChanged();
+    },
+  },
 });
 $('defender-picker').append(defenderPicker.element);
 
-const defenderPanel = renderDefenderPanel($('defender'), state.defender, defendingUnit, onInputsChanged);
+const defenderPanel = renderDefenderPanel($('defender'), state.defender, defendingUnit, onInputsChanged, state.keywords, grantedToDefender);
 // The defender's defensive abilities, under its stats; their toggles share the page's toggle list.
-const defenseLine = renderAbilitiesLine($('defender'), { toggles: state.toggles, onToggle: onInputsChanged, side: 'defense' });
+const defenseLine = renderAbilitiesLine($('defender'), { toggles: state.toggles, onToggle: onInputsChanged, side: 'defense', names });
 
 // ---------- Configuration drawer ----------
+
+const armiesPanel = new ArmiesPanel({
+  armies: state.armies,
+  units: state.units,
+  keywords: state.keywords,
+  onChange: () => {
+    // The Units tab's army filter and groups and the unit editor's Army list follow.
+    unitsPanel.render();
+    onUnitsChanged();
+  },
+});
 
 const unitsPanel = new UnitsPanel({
   armies: state.armies,
   units: state.units,
+  keywords: state.keywords,
   onChange: onUnitsChanged,
   banners,
   onBannersChange: () => {
     const saved = saveBanners(banners);
     renderBanners();
     return saved;
+  },
+});
+
+const keywordsPanel = new KeywordsPanel({
+  keywords: state.keywords,
+  armies: state.armies,
+  units: state.units,
+  // Renames show everywhere (units and rules refer to keywords by id); a deleted keyword is
+  // gone from its units, so the main page's abilities and keyword line follow.
+  onChange: () => {
+    unitsPanel.keywordsChanged();
+    armiesPanel.render();
+    onUnitsChanged();
   },
 });
 
@@ -434,14 +511,16 @@ function settingsPanel(): HTMLElement {
 
   const importButton = h('button', { type: 'button', class: 'button secondary' }, 'Import…');
   const exportButton = h('button', { type: 'button', class: 'button secondary' }, 'Export…');
-  exportButton.addEventListener('click', () => openExportModal({ armies: state.armies, units: state.units, banners }));
+  exportButton.addEventListener('click', () => openExportModal({ armies: state.armies, units: state.units, keywords: state.keywords, banners }));
   importButton.addEventListener('click', () =>
     openImportModal({
-      state: { armies: state.armies, units: state.units, banners },
-      // Units and armies may have been added or replaced: the Units tab and the main page follow.
+      state: { armies: state.armies, units: state.units, keywords: state.keywords, banners },
+      // Units, armies and keywords may have been added or replaced: the tabs and the main page follow.
       onImported: () => {
         saveBanners(banners);
-        unitsPanel.render();
+        armiesPanel.render();
+        unitsPanel.keywordsChanged();
+        keywordsPanel.render();
         onUnitsChanged();
       },
     }),
@@ -472,14 +551,16 @@ function settingsPanel(): HTMLElement {
       'section',
       { class: 'settings-section' },
       h('h3', {}, 'Import and export'),
-      h('p', { class: 'panel-hint' }, 'Share units, with their weapons and army, with another browser or device as a JSON file.'),
+      h('p', { class: 'panel-hint' }, 'Share units, with their weapons, army and keywords, with another browser or device as a JSON file.'),
       h('div', { class: 'panel-actions-group' }, importButton, exportButton),
     ),
   );
 }
 
 const drawer = new Drawer([
+  { tab: 'armies', label: 'Armies', content: armiesPanel.element, onShow: () => armiesPanel.render() },
   { tab: 'units', label: 'Units', content: unitsPanel.element, onShow: () => unitsPanel.render() },
+  { tab: 'keywords', label: 'Keywords', content: keywordsPanel.element, onShow: () => keywordsPanel.render() },
   { tab: 'settings', label: 'Settings', content: settingsPanel() },
 ]);
 

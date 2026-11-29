@@ -1,35 +1,34 @@
 import { bannerCss, isBannerUrl, type Banners } from '../state/banners';
 import { uid } from '../state/ids';
 import { byName, statsSummary } from '../state/presets';
-import { copyUnit, deleteArmy, groupUnits, isNameTaken, newUnit, sameUnit, unitSummary, unitsInArmy, type ArmyFilter } from '../state/units';
-import type { Army, StoredWeapon, Unit } from '../types';
+import { copyUnit, groupUnits, newUnit, sameUnit, unitSummary, type ArmyFilter } from '../state/units';
+import type { Army, CustomKeyword, StoredWeapon, Unit } from '../types';
 import { abilityList } from './abilityList';
 import { prepareBanner, prepareBannerUrl } from './bannerImage';
 import { field, h, numberValue, select, setFieldError } from './dom';
-import { Menu } from './menu';
-import { MAX_PRESET_NAME, confirmDialog, openModal, promptName } from './modal';
-import { INVULN_OPTIONS, SAVE_OPTIONS, keywordToggles } from './statFields';
+import { MAX_PRESET_NAME, confirmDialog } from './modal';
+import { INVULN_OPTIONS, SAVE_OPTIONS, coreAbilityToggles, keywordToggles } from './statFields';
 import { hasErrors, validateUnit } from './validation';
 import { openWeaponModal } from './weaponModal';
 
 export interface UnitsPanelOptions {
-  /** Mutated in place. */
-  armies: Army[];
+  /** Read only: armies are managed in the Armies tab. */
+  armies: readonly Army[];
   /** Mutated in place. */
   units: Unit[];
-  /** Armies or units changed (added, edited, deleted). */
+  /** Units changed (added, edited, deleted). */
   onChange: () => void;
   /** Banner images by unit id (only links are exported), mutated in place. */
   banners: Banners;
   /** A unit's banner was set or removed: save them; false when that failed (storage full). */
   onBannersChange: () => boolean;
+  /** Read only: the user's own keywords, managed in the Keywords tab. */
+  keywords: readonly CustomKeyword[];
 }
 
-const ARMY_TAKEN = 'An army with this name already exists';
-
 /**
- * The Units tab of the configuration drawer. The list view has an army filter with a ⋯ menu
- * (New army…, Rename…, Delete) and the units grouped by army. ✎ and "+ New unit" replace the
+ * The Units tab of the configuration drawer. The list view has an army filter and the units
+ * grouped by army (armies are managed in the Armies tab). ✎ and "+ New unit" replace the
  * list with an editor that works on a draft copy: Save writes it back, Back discards it.
  * Each unit holds its own weapons, edited with the weapon modal.
  */
@@ -43,22 +42,14 @@ export class UnitsPanel {
   private readonly empty: HTMLParagraphElement;
   private readonly addUnit: HTMLButtonElement;
   private editing = false;
+  /** While the editor is open: follow a change to the keyword list (redraw its keyword pills). */
+  private onKeywordsChanged: (() => void) | null = null;
 
   constructor(private readonly options: UnitsPanelOptions) {
     this.filterSelect = h('select', { id: 'units-army-filter' });
     this.filterSelect.addEventListener('change', () => {
       this.filter = this.filterSelect.value;
       this.render();
-    });
-    const noArmy = () => (this.selectedArmy() ? null : 'Select an army first');
-    const menu = new Menu({
-      label: 'Army actions',
-      items: [
-        { label: 'New army…', onSelect: () => void this.createArmy() },
-        { label: 'Army rules…', disabledReason: noArmy, onSelect: () => void this.editArmyRules() },
-        { label: 'Rename…', disabledReason: noArmy, onSelect: () => void this.renameArmy() },
-        { label: 'Delete', danger: true, disabledReason: noArmy, onSelect: () => void this.removeArmy() },
-      ],
     });
 
     this.groups = h('div', { class: 'unit-groups' });
@@ -72,14 +63,27 @@ export class UnitsPanel {
     this.listView = h(
       'div',
       { class: 'manage-panel' },
-      h('p', { class: 'panel-hint' }, 'Define armies and their units. Every unit has its own weapons: two units can both have a Bolt rifle, each with its own profile.'),
-      h('div', { class: 'preset-bar units-toolbar' }, h('div', { class: 'field preset-field' }, h('label', { for: this.filterSelect.id }, 'Army'), this.filterSelect), menu.element),
+      h(
+        'p',
+        { class: 'panel-hint' },
+        'Define your units. Every unit has its own weapons: two units can both have a Bolt rifle, each with its own profile. Armies and their rules are set up in the Armies tab.',
+      ),
+      h('div', { class: 'preset-bar units-toolbar' }, h('div', { class: 'field preset-field' }, h('label', { for: this.filterSelect.id }, 'Army'), this.filterSelect)),
       this.groups,
       this.empty,
       h('div', { class: 'panel-actions-group' }, this.addUnit),
     );
     this.editorView = h('div', { class: 'unit-editor', hidden: true });
     this.element = h('div', { class: 'units-panel' }, this.listView, this.editorView);
+    this.render();
+  }
+
+  /**
+   * The Keywords tab added, renamed or deleted a keyword: redraw the list and, while a unit is
+   * being edited, its keyword pills (a deleted keyword is unticked in the draft).
+   */
+  keywordsChanged(): void {
+    this.onKeywordsChanged?.();
     this.render();
   }
 
@@ -131,85 +135,9 @@ export class UnitsPanel {
     return h(
       'li',
       { class: 'manage-item' },
-      h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, u.name), h('span', { class: 'manage-detail' }, unitSummary(u))),
+      h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, u.name), h('span', { class: 'manage-detail' }, unitSummary(u, this.options.keywords))),
       h('div', { class: 'row-actions' }, edit, remove),
     );
-  }
-
-  // ---------- armies ----------
-
-  /** "Army rules…": the abilities every unit of the selected army has, edited in place. */
-  private async editArmyRules(): Promise<void> {
-    const army = this.selectedArmy();
-    if (!army) return;
-    await openModal<void>({
-      title: `Army rules: ${army.name}`,
-      cancelValue: undefined,
-      className: 'modal--wide',
-      content: (close) => {
-        const done = h('button', { type: 'button', class: 'button primary' }, 'Done');
-        done.addEventListener('click', () => close());
-        return [
-          h(
-            'div',
-            { class: 'modal-body' },
-            h('p', { class: 'modal-hint' }, `Rules every unit of ${army.name} has when it attacks, such as a detachment rule. Changes are saved straight away.`),
-            abilityList({
-              abilities: army.abilities,
-              scope: 'army',
-              label: `Army rules of ${army.name}`,
-              addLabel: '+ New army rule',
-              onChange: () => {
-                this.options.onChange();
-                this.render();
-              },
-            }),
-          ),
-          h('div', { class: 'modal-actions' }, done),
-        ];
-      },
-    });
-  }
-
-  private armyNames(except?: Army): string[] {
-    return this.options.armies.filter((a) => a !== except).map((a) => a.name);
-  }
-
-  private async createArmy(): Promise<void> {
-    const taken = this.armyNames();
-    const name = await promptName('New army', '', { confirmLabel: 'Create', validate: (n) => (isNameTaken(taken, n) ? ARMY_TAKEN : undefined) });
-    if (!name) return;
-    const army: Army = { id: uid('army'), name, abilities: [] };
-    this.options.armies.push(army);
-    this.filter = army.id;
-    this.options.onChange();
-    this.render();
-    this.filterSelect.focus();
-  }
-
-  private async renameArmy(): Promise<void> {
-    const army = this.selectedArmy();
-    if (!army) return;
-    const taken = this.armyNames(army);
-    const name = await promptName('Rename army', army.name, { confirmLabel: 'Rename', validate: (n) => (isNameTaken(taken, n) ? ARMY_TAKEN : undefined) });
-    if (!name || name === army.name) return;
-    army.name = name;
-    this.options.onChange();
-    this.render();
-  }
-
-  private async removeArmy(): Promise<void> {
-    const army = this.selectedArmy();
-    if (!army) return;
-    const count = unitsInArmy(this.options.units, army.id);
-    const note = count === 0 ? '' : ` Its ${count === 1 ? 'unit stays' : `${count} units stay`}, without an army.`;
-    const ok = await confirmDialog(`Delete the army "${army.name}"?${note}`, { confirmLabel: 'Delete', danger: true, title: 'Delete army' });
-    if (!ok) return;
-    deleteArmy(this.options.armies, this.options.units, army.id);
-    this.filter = 'all';
-    this.options.onChange();
-    this.render();
-    this.filterSelect.focus();
   }
 
   // ---------- unit editor ----------
@@ -228,7 +156,16 @@ export class UnitsPanel {
     const save = select({ id: id('save') }, SAVE_OPTIONS, draft.save);
     const invuln = select({ id: id('invuln') }, INVULN_OPTIONS, draft.invuln ?? '');
     const wounds = h('input', { id: id('wounds'), type: 'number', inputmode: 'numeric', min: 1, max: 40, value: draft.wounds });
-    const keywords = keywordToggles(id('keyword'), draft.keywords, (checked) => (draft.keywords = checked));
+    const keywords = keywordToggles(id('keyword'), this.options.keywords, draft, (checked) => {
+      draft.keywords = checked.keywords;
+      draft.customKeywords = checked.customKeywords;
+    });
+    const coreAbilities = coreAbilityToggles(id('core'), draft, (values) => {
+      draft.stealth = values.stealth;
+      draft.feelNoPain = values.feelNoPain;
+      validate();
+    });
+    const keywordIds = () => this.options.keywords.map((k) => k.id);
     const errors = h('p', { class: 'row-errors', id: id('errors'), 'aria-live': 'polite' });
     const weaponList = h('ul', { class: 'manage-list', 'aria-label': 'Weapons of this unit' });
     const noWeapons = h('p', { class: 'list-empty' }, 'No weapons yet.');
@@ -329,7 +266,7 @@ export class UnitsPanel {
     const takenUnitNames = () => units.filter((u) => u.id !== draft.id && u.armyId === draft.armyId).map((u) => u.name);
 
     const validate = () => {
-      const result = validateUnit(draft, takenUnitNames());
+      const result = validateUnit(draft, takenUnitNames(), keywordIds());
       for (const [key, control] of Object.entries(controls)) {
         const message = key === 'name' && !nameTouched ? undefined : result[key as keyof Unit];
         setFieldError(control, message);
@@ -405,6 +342,7 @@ export class UnitsPanel {
 
     const closeEditor = (focusSelector: string) => {
       this.editing = false;
+      this.onKeywordsChanged = null;
       this.editorView.hidden = true;
       this.editorView.replaceChildren();
       this.listView.hidden = false;
@@ -413,6 +351,8 @@ export class UnitsPanel {
     const focusAfter = isNew ? '.manage-add' : `[data-id="${draft.id}"][data-action="edit"]`;
 
     back.addEventListener('click', async () => {
+      // A keyword deleted meanwhile is gone from the saved unit too: that alone is no change.
+      original.customKeywords = original.customKeywords.filter((k) => keywordIds().includes(k));
       if (!sameUnit(draft, original) || bannerDraft !== originalBanner) {
         const ok = await confirmDialog(isNew ? 'Discard this new unit?' : `Discard the changes to "${original.name}"?`, { confirmLabel: 'Discard', danger: true, title: 'Unsaved changes' });
         if (!ok) return;
@@ -454,15 +394,27 @@ export class UnitsPanel {
       ),
       h(
         'section',
+        { class: 'settings-section unit-weapons unit-core-abilities' },
+        h('h3', {}, 'Core abilities'),
+        h(
+          'p',
+          { class: 'panel-hint' },
+          'Abilities any unit can have. They work while this unit is the defender: Stealth gives ranged attacks against it -1 to hit, and with Feel No Pain X+ every wound it would lose is not lost on a roll of X+.',
+        ),
+        coreAbilities.element,
+      ),
+      h(
+        'section',
         { class: 'settings-section unit-weapons unit-abilities' },
         h('h3', {}, 'Abilities'),
-        h('p', { class: 'panel-hint' }, 'What the unit does to its attacks, and (for a character) to the unit it leads. Army rules are under the ⋯ menu of the army.'),
+        h('p', { class: 'panel-hint' }, 'What the unit does to its attacks, and (for a character) to the unit it leads. Army and detachment rules are set up in the Armies tab.'),
         abilityList({
           abilities: draft.abilities,
           scope: 'unit',
           label: 'Abilities of this unit',
           addLabel: '+ New ability',
           onChange: () => validate(),
+          keywords: this.options.keywords,
         }),
       ),
     );
@@ -481,6 +433,10 @@ export class UnitsPanel {
       closeEditor(`[data-id="${saved.id}"][data-action="edit"]`);
     });
 
+    this.onKeywordsChanged = () => {
+      keywords.refresh();
+      validate();
+    };
     this.editing = true;
     this.listView.hidden = true;
     this.editorView.replaceChildren(form);
