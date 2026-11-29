@@ -390,7 +390,7 @@ const loadoutRows = new LoadoutRows($('loadout'), state.attacker, {
   unit: attackingUnit,
   defender: () => {
     const unit = defendingUnit();
-    return unit ? { models: state.defender.models, keywords: unit.keywords } : undefined;
+    return unit ? { models: state.defender.models, keywords: unit.keywords, stealth: unit.stealth } : undefined;
   },
   conditions: () => state.conditions,
   abilities: activeAbilitiesFor,

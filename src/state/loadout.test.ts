@@ -29,6 +29,8 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [weapon('w-bolt', 'Bolt rifle', '2'), weapon('w-pistol', 'Bolt pistol'), weapon('w-ccw', 'Close combat weapon', '3')],
   abilities: [],
   ...overrides,
@@ -186,7 +188,7 @@ describe('the attack', () => {
   it('defenderOf combines the unit’s stat line with the model count', () => {
     const u = unit({ invuln: 4, keywords: ['infantry', 'fly'] });
     const d = defenderOf(u, 10);
-    expect(d).toEqual({ models: 10, toughness: 4, save: 3, invuln: 4, wounds: 2, keywords: ['infantry', 'fly'] });
+    expect(d).toEqual({ models: 10, toughness: 4, save: 3, invuln: 4, wounds: 2, keywords: ['infantry', 'fly'], stealth: false, feelNoPain: null });
     d.keywords.push('vehicle');
     expect(u.keywords).toEqual(['infantry', 'fly']);
   });

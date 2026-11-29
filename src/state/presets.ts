@@ -29,6 +29,8 @@ export function sameDefender(a: DefenderProfile, b: DefenderProfile): boolean {
     a.save === b.save &&
     (a.invuln ?? null) === (b.invuln ?? null) &&
     a.wounds === b.wounds &&
+    a.stealth === b.stealth &&
+    (a.feelNoPain ?? null) === (b.feelNoPain ?? null) &&
     a.keywords.length === b.keywords.length &&
     a.keywords.every((k) => b.keywords.includes(k))
   );
@@ -54,14 +56,20 @@ export function statsSummary(w: WeaponStats): string {
   return `${melee ? 'Melee · ' : ''}A ${w.attacks} · ${melee ? 'WS' : 'BS'} ${skillValue(w)} · S ${w.strength} · AP ${w.ap} · D ${w.damage}${abilities ? ` · ${abilities}` : ''}`;
 }
 
+/** The unit's core abilities as text: "Stealth", "FNP 5+", "Stealth, FNP 5+", or '' for none. */
+export function coreAbilitiesText(d: Pick<UnitStats, 'stealth' | 'feelNoPain'>): string {
+  return [d.stealth ? 'Stealth' : '', d.feelNoPain === null ? '' : `FNP ${d.feelNoPain}+`].filter(Boolean).join(', ');
+}
+
 /**
- * "T4 · Sv 3+ · Inv 4+ · W2", plus " · Vehicle, Monster" when it has keywords, followed by the
- * names in `custom` (the unit's own keywords).
+ * "T4 · Sv 3+ · Inv 4+ · W2", plus " · Stealth, FNP 5+" when it has core abilities and
+ * " · Vehicle, Monster" when it has keywords, followed by the names in `custom` (the unit's own keywords).
  */
 export function statLine(d: UnitStats, custom: readonly string[] = []): string {
   const save = d.save >= 7 ? 'Sv –' : `Sv ${d.save}+`;
   const invuln = d.invuln === null ? '' : ` · Inv ${d.invuln}+`;
+  const core = coreAbilitiesText(d);
   const names = [...d.keywords.map((k) => KEYWORD_NAMES[k]), ...custom];
   const keywords = names.length === 0 ? '' : ` · ${names.join(', ')}`;
-  return `T${d.toughness} · ${save}${invuln} · W${d.wounds}${keywords}`;
+  return `T${d.toughness} · ${save}${invuln} · W${d.wounds}${core === '' ? '' : ` · ${core}`}${keywords}`;
 }

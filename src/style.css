@@ -1991,6 +1991,12 @@ dialog.drawer[open]::backdrop {
   margin: 0;
 }
 
+/* The Stealth / Feel No Pain pills; the Feel No Pain X+ pop-up is placed inside them. */
+.core-abilities {
+  position: relative;
+  margin-top: 8px;
+}
+
 /* ---------- Import / export ---------- */
 
 .share-groups {

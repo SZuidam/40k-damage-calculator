@@ -82,11 +82,17 @@ describe('validateWeaponStats', () => {
 });
 
 describe('validateUnit', () => {
-  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: ['infantry'], customKeywords: [], weapons: [{ ...stats, id: 'w1' }], abilities: [] };
+  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: ['infantry'], stealth: false, feelNoPain: null, customKeywords: [], weapons: [{ ...stats, id: 'w1' }], abilities: [] };
 
   it('accepts a valid unit, also one without weapons', () => {
     expect(validateUnit(unit)).toEqual({});
     expect(validateUnit({ ...unit, weapons: [], save: 7, invuln: 4, toughness: 20, wounds: 40 })).toEqual({});
+    expect(validateUnit({ ...unit, stealth: true, feelNoPain: 2 })).toEqual({});
+  });
+
+  it('flags a Feel No Pain other than 2+ to 6+', () => {
+    expect(validateUnit({ ...unit, feelNoPain: 1 }).feelNoPain).toBe('Feel No Pain must be between 2 and 6');
+    expect(validateUnit({ ...unit, feelNoPain: 7 }).feelNoPain).toBe('Feel No Pain must be between 2 and 6');
   });
 
   it('requires a name of at most 40 characters', () => {
@@ -137,7 +143,7 @@ describe('validateLoadoutRow', () => {
 });
 
 describe('validateAbility', () => {
-  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], customKeywords: [], weapons: [], abilities: [] };
+  const unit: Unit = { id: 'u1', name: 'Intercessors', armyId: 'sm', toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], stealth: false, feelNoPain: null, customKeywords: [], weapons: [], abilities: [] };
   const ability = (overrides: Partial<UnitAbility> = {}): UnitAbility => ({
     id: 'a1',
     name: 'Shock Assault',

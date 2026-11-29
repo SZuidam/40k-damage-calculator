@@ -73,7 +73,7 @@ describe('rollSucceeds', () => {
 });
 
 describe('step chances', () => {
-  const ctx = createAttackContext(weapon('Bolt rifle', 10, '2', 3, 4, -1, '1'), { models: 10, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [] });
+  const ctx = createAttackContext(weapon('Bolt rifle', 10, '2', 3, 4, -1, '1'), { models: 10, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], stealth: false, feelNoPain: null });
 
   it('computes each step from the six die faces', () => {
     expect(hitChance(ctx)).toBeCloseTo(4 / 6);
@@ -89,7 +89,7 @@ describe('step chances', () => {
 
 describe('abilities', () => {
   // BS 3+, S4 vs T4 (4+), Sv 3+ with AP 0: a hit that rolls to wound is unsaved with q = 1/2 · 1/3 = 1/6.
-  const marines = { models: 10, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [] };
+  const marines = { models: 10, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], stealth: false, feelNoPain: null };
   const ctxWith = (abilities: Partial<WeaponAbilities>) => createAttackContext(weapon('Gun', 1, '1', 3, 4, 0, '1', abilities), marines);
 
   it('treats only a successful unmodified 6 as critical', () => {

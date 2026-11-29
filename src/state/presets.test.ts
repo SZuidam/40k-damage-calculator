@@ -28,16 +28,18 @@ describe('statsSummary', () => {
 
 describe('defenders', () => {
   it('compares defenders field by field', () => {
-    const d = { models: 10, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [] };
+    const d = { models: 10, toughness: 4, save: 3, invuln: null, wounds: 2, keywords: [], stealth: false, feelNoPain: null };
     expect(sameDefender(d, { ...d })).toBe(true);
     expect(sameDefender(d, { ...d, invuln: 4 })).toBe(false);
+    expect(sameDefender(d, { ...d, stealth: true })).toBe(false);
+    expect(sameDefender(d, { ...d, feelNoPain: 5 })).toBe(false);
     expect(sameDefender(d, { ...d, wounds: 3 })).toBe(false);
   });
 
   it('compares defender keywords, whatever their order', () => {
-    const d: DefenderProfile = { models: 1, toughness: 10, save: 3, invuln: null, wounds: 12, keywords: ['vehicle'] };
-    expect(sameDefender(d, { ...d, keywords: ['vehicle'] })).toBe(true);
-    expect(sameDefender(d, { ...d, keywords: [] })).toBe(false);
+    const d: DefenderProfile = { models: 1, toughness: 10, save: 3, invuln: null, wounds: 12, keywords: ['vehicle'], stealth: false, feelNoPain: null };
+    expect(sameDefender(d, { ...d, keywords: ['vehicle'], stealth: false, feelNoPain: null })).toBe(true);
+    expect(sameDefender(d, { ...d, keywords: [], stealth: false, feelNoPain: null })).toBe(false);
     expect(sameDefender(d, { ...d, keywords: ['monster'] })).toBe(false);
     expect(sameDefender(d, { ...d, keywords: ['vehicle', 'fly'] })).toBe(false);
     expect(sameDefender({ ...d, keywords: ['vehicle', 'fly'] }, { ...d, keywords: ['fly', 'vehicle'] })).toBe(true);
@@ -67,8 +69,10 @@ describe('copies', () => {
 
 describe('statLine', () => {
   it('shows the stats, the invulnerable save and the keywords when there are any', () => {
-    const d = { toughness: 10, save: 3, invuln: null, wounds: 12, keywords: [] };
+    const d = { toughness: 10, save: 3, invuln: null, wounds: 12, keywords: [], stealth: false, feelNoPain: null };
     expect(statLine(d)).toBe('T10 · Sv 3+ · W12');
     expect(statLine({ ...d, save: 7, invuln: 4, keywords: ['vehicle', 'monster'] })).toBe('T10 · Sv – · Inv 4+ · W12 · Vehicle, Monster');
+    expect(statLine({ ...d, stealth: true, feelNoPain: 5, keywords: ['vehicle'] })).toBe('T10 · Sv 3+ · W12 · Stealth, FNP 5+ · Vehicle');
+    expect(statLine({ ...d, feelNoPain: 6 })).toBe('T10 · Sv 3+ · W12 · FNP 6+');
   });
 });

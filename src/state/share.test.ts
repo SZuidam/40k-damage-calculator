@@ -16,6 +16,8 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [bolt(), pistol()],
   abilities: [],
   ...overrides,
@@ -72,6 +74,13 @@ describe('parseShareText', () => {
     expect(data.units).toHaveLength(3);
     expect(data.units[1]).toMatchObject({ name: 'Bloodletters', army: 'Chaos Daemons', save: 7, invuln: 5, wounds: 1, keywords: ['infantry'] });
     expect(data.units[1].weapons[0].abilities).toEqual(blade().abilities);
+  });
+
+  it('round trips the core abilities, and reads older files without them', () => {
+    const source = sourceState();
+    source.units[1] = { ...source.units[1], stealth: true, feelNoPain: 5 };
+    expect(roundTrip(source).units[1]).toMatchObject({ stealth: true, feelNoPain: 5 });
+    expect(roundTrip().units[1]).toMatchObject({ stealth: false, feelNoPain: null });
   });
 
   it('gives clear errors', () => {
@@ -144,6 +153,8 @@ describe('planImport', () => {
     expect(sameUnitContent(a, unit({ weapons: [{ ...bolt(), ap: -2 }, pistol()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ weapons: [pistol(), bolt()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ keywords: [] }))).toBe(false);
+    expect(sameUnitContent(a, unit({ stealth: true }))).toBe(false);
+    expect(sameUnitContent(a, unit({ feelNoPain: 6 }))).toBe(false);
   });
 });
 

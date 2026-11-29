@@ -172,7 +172,16 @@ export function resolveLoadout(unit: Unit, rows: readonly LoadoutRow[], conditio
 
 /** The engine's defender: the unit's stat line with `models` models. Shares no arrays with the unit. */
 export function defenderOf(unit: Unit, models: number): DefenderProfile {
-  return { models, toughness: unit.toughness, save: unit.save, invuln: unit.invuln, wounds: unit.wounds, keywords: [...unit.keywords] };
+  return {
+    models,
+    toughness: unit.toughness,
+    save: unit.save,
+    invuln: unit.invuln,
+    wounds: unit.wounds,
+    keywords: [...unit.keywords],
+    stealth: unit.stealth,
+    feelNoPain: unit.feelNoPain,
+  };
 }
 
 /**

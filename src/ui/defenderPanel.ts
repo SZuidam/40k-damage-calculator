@@ -11,8 +11,8 @@ export interface DefenderPanel {
 
 /**
  * The defender below its unit picker: the number of models (the only thing set here) and the
- * picked unit's stat line as read-only chips plus its keywords (built-in, then the user's own from
- * `keywords`). The stats are edited in the Units tab. Edits mutate `selection.models` in place
+ * picked unit's stat line (with its core abilities FNP and Stealth) as read-only chips plus its
+ * keywords (built-in, then the user's own from `keywords`). The stats are edited in the Units tab. Edits mutate `selection.models` in place
  * and call `onChange`.
  */
 export function renderDefenderPanel(
@@ -45,6 +45,8 @@ export function renderDefenderPanel(
       chip('Sv', u.save >= 7 ? '–' : `${u.save}+`, 'Armour save'),
       ...(u.invuln === null ? [] : [chip('Inv', `${u.invuln}++`, 'Invulnerable save')]),
       chip('W', String(u.wounds), 'Wounds per model'),
+      ...(u.feelNoPain === null ? [] : [chip('FNP', `${u.feelNoPain}+`, `Feel No Pain ${u.feelNoPain}+: each wound this unit would lose is not lost on a roll of ${u.feelNoPain}+`)]),
+      ...(u.stealth ? [h('span', { class: 'chip', title: 'Stealth: always has the benefit of cover, so ranged attacks against this unit get -1 to hit' }, 'Stealth')] : []),
       ...(keywordText === '' ? [] : [h('span', { class: 'row-abilities' }, h('span', { class: 'visually-hidden' }, 'Keywords: '), keywordText)]),
     );
     const result = validateDefender(defenderOf(u, selection.models));

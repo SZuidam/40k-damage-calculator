@@ -1,7 +1,7 @@
 import { emptyStats, type DefenderProfile, type MortalWoundSource, type SimulationResult, type StepStats, type WeaponProfile } from '../types';
 import { parseDice, rollDice, rollDiceSum } from './dice';
 import { d6, defaultRng, type Rng } from './rng';
-import { attacksPerModel, createAttackContext, hitSucceeds, isCriticalHit, isCriticalWound, isRerolled, rollDamage, saveSucceeds, woundSucceeds } from './rules';
+import { attacksPerModel, createAttackContext, hitSucceeds, isCriticalHit, isCriticalWound, isRerolled, rollDamage, rollFeelNoPain, saveSucceeds, woundSucceeds } from './rules';
 
 /**
  * Monte Carlo simulation of the attack sequence. Weapons resolve in the given
@@ -11,6 +11,9 @@ import { attacksPerModel, createAttackContext, hitSucceeds, isCriticalHit, isCri
  *
  * `mortals` resolve first, before every weapon: per source `dice` D6, each `on`+ inflicts
  * `perSuccess` mortal wounds, and each mortal wound removes 1 wound (no save of any kind).
+ *
+ * With Feel No Pain X+ the defender rolls a D6 for every wound it would lose (each point of a
+ * damage roll, each mortal wound), and on X+ that wound isn't lost. Damage counts what is lost.
  */
 export function simulate(
   weapons: WeaponProfile[],
@@ -38,6 +41,8 @@ export function simulate(
       s.wounds += inflicted;
       s.unsaved += inflicted;
       for (let k = 0; k < inflicted && modelsLeft > 0; k++) {
+        // Feel No Pain: a mortal wound it passes for removes nothing.
+        if (rollFeelNoPain(1, defender, rng) === 0) continue;
         s.damage++;
         woundsLeft--;
         if (woundsLeft === 0) {
@@ -89,8 +94,11 @@ export function simulate(
             s.unsaved++;
             if (modelsLeft === 0) continue;
 
-            // A damage roll below the Settings threshold is re-rolled once (Re-roll damage).
-            const applied = Math.min(rollDamage(ctx, rng), woundsLeft);
+            // A damage roll below the Settings threshold is re-rolled once (Re-roll damage); then
+            // Feel No Pain is rolled for every point of it. Rolling for all of them before excess
+            // damage is lost gives the same result as rolling one by one until the model dies.
+            const applied = Math.min(rollFeelNoPain(rollDamage(ctx, rng), defender, rng), woundsLeft);
+            if (applied === 0) continue;
             s.damage += applied;
             woundsLeft -= applied;
             if (woundsLeft === 0) {

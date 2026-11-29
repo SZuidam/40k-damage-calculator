@@ -27,6 +27,8 @@ const intercessors = (overrides: Partial<Unit> = {}): Unit => ({
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [bolt(), las()],
   abilities: [],
   ...overrides,
@@ -169,7 +171,7 @@ describe('loadState', () => {
     expect(first.weapons[0].id).toMatch(/^weapon-/);
     expect(first.weapons[0].abilities).toEqual(noAbilities());
     // Out-of-range numbers are kept for validation to flag; non-numbers get the defaults.
-    expect(second).toEqual({ id: 'u2', name: 'Tough', armyId: 'sm', toughness: 4, save: 99, invuln: null, wounds: 3, keywords: [], customKeywords: [], weapons: [], abilities: [] });
+    expect(second).toEqual({ id: 'u2', name: 'Tough', armyId: 'sm', toughness: 4, save: 99, invuln: null, wounds: 3, keywords: [], stealth: false, feelNoPain: null, customKeywords: [], weapons: [], abilities: [] });
   });
 
   it('does not throw when storage throws', () => {
@@ -603,5 +605,25 @@ describe('keywords of the user’s own', () => {
     expect(state.units[0].keywords).toContain('walker');
     expect(state.units[0].customKeywords).toEqual(['k-gravis']);
     expect(state.units[0].abilities[0].when.unitKeywords).toEqual(['walker']);
+  });
+});
+
+describe('core abilities on load', () => {
+  const load = (json: unknown) => loadState(memoryStorage({ [STORAGE_KEY]: JSON.stringify(json) }));
+  const withUnit = (fields: Record<string, unknown>) => ({ version: 5, armies: [], units: [{ ...intercessors(), ...fields }] });
+
+  it('round trips Stealth and Feel No Pain', () => {
+    const storage = memoryStorage();
+    const state = loadState(memoryStorage({ [STORAGE_KEY]: JSON.stringify(withUnit({ stealth: true, feelNoPain: 5 })) }));
+    saveState(state, storage);
+    expect(loadState(storage).units[0]).toMatchObject({ stealth: true, feelNoPain: 5 });
+  });
+
+  it('gives units saved before core abilities none, and drops a malformed Feel No Pain', () => {
+    const { stealth, feelNoPain, ...old } = intercessors();
+    expect([stealth, feelNoPain]).toEqual([false, null]);
+    expect(load({ version: 5, armies: [], units: [old] }).units[0]).toMatchObject({ stealth: false, feelNoPain: null });
+    for (const bad of [1, 7, 4.5, '5', true]) expect(load(withUnit({ feelNoPain: bad })).units[0].feelNoPain).toBeNull();
+    expect(load(withUnit({ stealth: 'yes' })).units[0].stealth).toBe(false);
   });
 });

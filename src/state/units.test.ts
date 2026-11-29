@@ -15,6 +15,8 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [bolt(), pistol()],
   abilities: [],
   ...overrides,
@@ -36,7 +38,7 @@ describe('newUnit', () => {
 
 describe('copyUnit', () => {
   it('copies everything and shares no arrays or objects', () => {
-    const original = unit({ weapons: [{ ...bolt(), abilities: { ...noAbilities(), anti: { vehicle: 4 } } }] });
+    const original = unit({ stealth: true, feelNoPain: 5, weapons: [{ ...bolt(), abilities: { ...noAbilities(), anti: { vehicle: 4 } } }] });
     const copy = copyUnit(original);
     expect(copy).toEqual(original);
     expect(copy.keywords).not.toBe(original.keywords);
@@ -57,6 +59,8 @@ describe('sameUnit', () => {
     expect(sameUnit(a, { ...copyUnit(a), name: 'Assault Intercessors' })).toBe(false);
     expect(sameUnit(a, { ...copyUnit(a), armyId: null })).toBe(false);
     expect(sameUnit(a, { ...copyUnit(a), invuln: 4 })).toBe(false);
+    expect(sameUnit(a, { ...copyUnit(a), stealth: true })).toBe(false);
+    expect(sameUnit(a, { ...copyUnit(a), feelNoPain: 5 })).toBe(false);
     expect(sameUnit(a, { ...copyUnit(a), keywords: [] })).toBe(false);
     expect(sameUnit(a, { ...copyUnit(a), weapons: [bolt()] })).toBe(false);
     expect(sameUnit(a, { ...copyUnit(a), weapons: [{ ...bolt(), name: 'Bolt rifles' }, pistol()] })).toBe(false);

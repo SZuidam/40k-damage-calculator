@@ -15,7 +15,7 @@ export interface UnitGroup {
 
 /** A new, empty unit (the editor's starting draft). */
 export function newUnit(armyId: string | null = null): Unit {
-  return { id: uid('unit'), name: '', armyId, toughness: 4, save: 3, invuln: null, wounds: 1, keywords: [], customKeywords: [], weapons: [], abilities: [] };
+  return { id: uid('unit'), name: '', armyId, toughness: 4, save: 3, invuln: null, wounds: 1, keywords: [], stealth: false, feelNoPain: null, customKeywords: [], weapons: [], abilities: [] };
 }
 
 /** A weapon of a unit copied with its id; shares no objects with `w`. */
@@ -34,6 +34,8 @@ export function copyUnit(u: Unit): Unit {
     invuln: u.invuln,
     wounds: u.wounds,
     keywords: [...u.keywords],
+    stealth: u.stealth,
+    feelNoPain: u.feelNoPain,
     customKeywords: [...u.customKeywords],
     weapons: u.weapons.map(copyWeapon),
     abilities: u.abilities.map(copyAbility),

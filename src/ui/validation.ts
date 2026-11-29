@@ -112,6 +112,11 @@ export function validateAttackerModels(models: number): string | undefined {
   return intInRange(models, LIMITS.attackerModels, 'Models');
 }
 
+/** Feel No Pain X+: none, or a whole number 2–6. */
+function feelNoPainError(x: number | null): string | undefined {
+  return x === null ? undefined : intInRange(x, { min: 2, max: 6 }, 'Feel No Pain');
+}
+
 export function validateDefender(d: DefenderProfile): FieldErrors<DefenderProfile> {
   const errors: FieldErrors<DefenderProfile> = {
     models: intInRange(d.models, LIMITS.defenderModels, 'Models'),
@@ -119,6 +124,7 @@ export function validateDefender(d: DefenderProfile): FieldErrors<DefenderProfil
     save: intInRange(d.save, { min: 2, max: 7 }, 'Save'),
     invuln: d.invuln === null ? undefined : intInRange(d.invuln, { min: 2, max: 6 }, 'Invulnerable save'),
     wounds: intInRange(d.wounds, LIMITS.wounds, 'Wounds'),
+    feelNoPain: feelNoPainError(d.feelNoPain),
   };
   // On models: the unit's stats come from the Units tab, its size is what the main page sets.
   if (!errors.models && !errors.wounds && d.models * d.wounds > MAX_DEFENDER_WOUND_POOL) {
@@ -149,6 +155,7 @@ export function validateUnit(u: Unit, takenNames: readonly string[] = [], keywor
     save: intInRange(u.save, { min: 2, max: 7 }, 'Save'),
     invuln: u.invuln === null ? undefined : intInRange(u.invuln, { min: 2, max: 6 }, 'Invulnerable save'),
     wounds: intInRange(u.wounds, LIMITS.wounds, 'Wounds'),
+    feelNoPain: feelNoPainError(u.feelNoPain),
     weapons: unitWeaponsError(u.weapons),
     abilities: validateAbilities(u.abilities, keywordIds),
   };

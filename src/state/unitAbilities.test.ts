@@ -50,6 +50,8 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
   invuln: null,
   wounds: 2,
   keywords: ['infantry'],
+  stealth: false,
+  feelNoPain: null,
   weapons: [],
   abilities: [],
   ...overrides,

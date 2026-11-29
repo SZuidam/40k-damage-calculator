@@ -1,5 +1,6 @@
 import { sortKeywordRefs } from '../state/keywords';
-import { DEFENDER_KEYWORDS, KEYWORD_NAMES, type CustomKeyword, type DefenderKeyword } from '../types';
+import { DEFENDER_KEYWORDS, FEEL_NO_PAIN_VALUES, KEYWORD_NAMES, type CustomKeyword, type DefenderKeyword } from '../types';
+import { openAbilityValuePopover } from './abilityValuePopover';
 import { h, type Option } from './dom';
 
 /** Armour save: 2+ to 6+, or None (stored as 7). */
@@ -10,6 +11,72 @@ export const SAVE_OPTIONS: Option[] = [
 
 /** Invulnerable save: None (stored as null, the option value '') or 2++ to 6++. */
 export const INVULN_OPTIONS: Option[] = [{ value: '', label: 'None' }, ...[2, 3, 4, 5, 6].map((v) => ({ value: v, label: `${v}++` }))];
+
+/** Feel No Pain X+: 2+ to 6+. */
+export const FEEL_NO_PAIN_OPTIONS: Option[] = FEEL_NO_PAIN_VALUES.map((v) => ({ value: v, label: `${v}+` }));
+
+/** The X picked first when Feel No Pain is switched on. */
+const DEFAULT_FEEL_NO_PAIN = 5;
+
+/** The core abilities a unit has. */
+export interface CoreAbilityValues {
+  stealth: boolean;
+  feelNoPain: number | null;
+}
+
+/**
+ * The "Core abilities" pills: Stealth and Feel No Pain X+, pill-shaped checkboxes like the keyword
+ * pills (ids `<idPrefix>-stealth` and `<idPrefix>-feel-no-pain`). Ticking Feel No Pain asks for X
+ * in a pop-up with a dropdown (2+ … 6+) and only ticks it once X is picked; its pill then reads
+ * "Feel No Pain 5+", and clicking it again switches it off. `onChange` gets both values after
+ * every change. The pop-up is placed inside `element`, which is positioned for it (see CSS).
+ */
+export function coreAbilityToggles(idPrefix: string, initial: CoreAbilityValues, onChange: (values: CoreAbilityValues) => void): { element: HTMLDivElement } {
+  let feelNoPain = initial.feelNoPain;
+  const stealth = h('input', { id: `${idPrefix}-stealth`, type: 'checkbox', class: 'toggle-input', checked: initial.stealth });
+  const fnpBox = h('input', { id: `${idPrefix}-feel-no-pain`, type: 'checkbox', class: 'toggle-input', checked: feelNoPain !== null, 'aria-haspopup': 'dialog' });
+  const fnpText = h('span', {});
+  const fnpPill = h('label', { class: 'toggle-pill', title: 'Each wound this unit would lose is not lost on a roll of X+' }, fnpBox, fnpText);
+  const element = h(
+    'div',
+    { class: 'toggle-pills core-abilities', role: 'group', 'aria-label': 'Core abilities' },
+    h('label', { class: 'toggle-pill', title: 'Always has the benefit of cover: ranged attacks against this unit get -1 to hit' }, stealth, h('span', {}, 'Stealth')),
+    fnpPill,
+  );
+
+  const render = () => {
+    fnpBox.checked = feelNoPain !== null;
+    fnpText.textContent = feelNoPain === null ? 'Feel No Pain X+' : `Feel No Pain ${feelNoPain}+`;
+  };
+  const notify = () => onChange({ stealth: stealth.checked, feelNoPain });
+
+  stealth.addEventListener('change', notify);
+  fnpBox.addEventListener('click', async (event) => {
+    if (feelNoPain !== null) {
+      // On: the click unticks it.
+      feelNoPain = null;
+      render();
+      notify();
+      return;
+    }
+    // Off: stay unticked until X is picked.
+    event.preventDefault();
+    const value = await openAbilityValuePopover({
+      container: element,
+      anchor: fnpBox,
+      placeBy: fnpPill,
+      title: 'Feel No Pain X+',
+      initial: String(DEFAULT_FEEL_NO_PAIN),
+      choices: FEEL_NO_PAIN_OPTIONS,
+    });
+    if (value === null) return;
+    feelNoPain = Number(value);
+    render();
+    notify();
+  });
+  render();
+  return { element };
+}
 
 /** The keywords a unit has: built-in ones and the ids of the user's own. */
 export interface KeywordValues {

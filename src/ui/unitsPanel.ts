@@ -7,7 +7,7 @@ import { abilityList } from './abilityList';
 import { prepareBanner, prepareBannerUrl } from './bannerImage';
 import { field, h, numberValue, select, setFieldError } from './dom';
 import { MAX_PRESET_NAME, confirmDialog } from './modal';
-import { INVULN_OPTIONS, SAVE_OPTIONS, keywordToggles } from './statFields';
+import { INVULN_OPTIONS, SAVE_OPTIONS, coreAbilityToggles, keywordToggles } from './statFields';
 import { hasErrors, validateUnit } from './validation';
 import { openWeaponModal } from './weaponModal';
 
@@ -159,6 +159,11 @@ export class UnitsPanel {
     const keywords = keywordToggles(id('keyword'), this.options.keywords, draft, (checked) => {
       draft.keywords = checked.keywords;
       draft.customKeywords = checked.customKeywords;
+    });
+    const coreAbilities = coreAbilityToggles(id('core'), draft, (values) => {
+      draft.stealth = values.stealth;
+      draft.feelNoPain = values.feelNoPain;
+      validate();
     });
     const keywordIds = () => this.options.keywords.map((k) => k.id);
     const errors = h('p', { class: 'row-errors', id: id('errors'), 'aria-live': 'polite' });
@@ -386,6 +391,17 @@ export class UnitsPanel {
         weaponList,
         noWeapons,
         h('div', { class: 'panel-actions-group' }, addWeapon),
+      ),
+      h(
+        'section',
+        { class: 'settings-section unit-weapons unit-core-abilities' },
+        h('h3', {}, 'Core abilities'),
+        h(
+          'p',
+          { class: 'panel-hint' },
+          'Abilities any unit can have. They work while this unit is the defender: Stealth gives ranged attacks against it -1 to hit, and with Feel No Pain X+ every wound it would lose is not lost on a roll of X+.',
+        ),
+        coreAbilities.element,
       ),
       h(
         'section',

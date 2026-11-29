@@ -289,7 +289,20 @@ export interface DefenderProfile {
   wounds: number;
   /** Keywords of the unit (Vehicle, Monster, …), in DEFENDER_KEYWORDS order without duplicates. */
   keywords: DefenderKeyword[];
+  /**
+   * Core ability Stealth: the unit always has the benefit of cover, so ranged attacks against it
+   * get -1 to the hit roll (summed with the attacker's hit modifiers, capped at -1 / +1).
+   */
+  stealth: boolean;
+  /**
+   * Core ability Feel No Pain X+: X (2–6), or null for none. Every wound the unit would lose
+   * (from damage or a mortal wound) is rolled for, and on X+ it is not lost.
+   */
+  feelNoPain: number | null;
 }
+
+/** The values Feel No Pain X+ can take. */
+export const FEEL_NO_PAIN_VALUES = [2, 3, 4, 5, 6] as const;
 
 /** When an ability applies to a weapon's attacks. */
 export interface AbilityCondition {
@@ -390,7 +403,7 @@ export interface Army {
   detachments: Detachment[];
 }
 
-/** The defensive stat line of a unit: a DefenderProfile without the model count. */
+/** The defensive stat line of a unit (with its core abilities): a DefenderProfile without the model count. */
 export type UnitStats = Omit<DefenderProfile, 'models'>;
 
 /**

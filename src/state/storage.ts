@@ -100,6 +100,8 @@ function withExample(state: StoredState): StoredState {
     invuln: null,
     wounds: 2,
     keywords: ['infantry'],
+    stealth: false,
+    feelNoPain: null,
     customKeywords: [],
     weapons: [exampleWeapon('Bolt rifle', '2', -1), exampleWeapon('Bolt pistol', '1', 0), exampleWeapon('Close combat weapon', '3', 0, 'melee')],
     abilities: [],
@@ -371,14 +373,20 @@ function toAbilityDice(value: unknown): string | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? String(value) : null;
 }
 
-/** The stat line of a unit; non-numbers get T4, Sv 3+, W2. */
+/**
+ * The stat line of a unit; non-numbers get T4, Sv 3+, W2. Units saved before core abilities have
+ * no Stealth and no Feel No Pain; a Feel No Pain other than a whole number 2–6 is dropped.
+ */
 function toUnitStats(value: Record<string, unknown>): UnitStats {
+  const fnp = value.feelNoPain;
   return {
     toughness: num(value.toughness, 4),
     save: num(value.save, 3),
     invuln: typeof value.invuln === 'number' && Number.isFinite(value.invuln) ? value.invuln : null,
     wounds: num(value.wounds, 2),
     keywords: toKeywords(value.keywords),
+    stealth: value.stealth === true,
+    feelNoPain: typeof fnp === 'number' && Number.isInteger(fnp) && fnp >= 2 && fnp <= 6 ? fnp : null,
   };
 }
 

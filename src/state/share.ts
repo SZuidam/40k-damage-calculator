@@ -266,7 +266,15 @@ function unitsUnder(state: ShareState, army: string | null): Unit[] {
   return state.units.filter((u) => armyOf(u, state.armies) === id);
 }
 
-const stats = (u: UnitStats): UnitStats => ({ toughness: u.toughness, save: u.save, invuln: u.invuln, wounds: u.wounds, keywords: u.keywords });
+const stats = (u: UnitStats): UnitStats => ({
+  toughness: u.toughness,
+  save: u.save,
+  invuln: u.invuln,
+  wounds: u.wounds,
+  keywords: u.keywords,
+  stealth: u.stealth,
+  feelNoPain: u.feelNoPain,
+});
 
 /** What a unit is made of, with its own keywords as names (`customKeywords`) and its abilities' keywords as in a file. */
 type UnitContent = UnitStats & { customKeywords?: readonly string[]; weapons: WeaponStats[]; abilities: readonly AbilityContent[] };
