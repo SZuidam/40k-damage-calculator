@@ -2,6 +2,7 @@ import { MAX_CONSTANT, formatDiceSum, tryParseDice } from '../engine/dice';
 import { abilitiesAgainst, damageRerollBelow, strongerReroll } from '../engine/rules';
 import {
   ANTI_KEYWORDS,
+  CORE_ABILITY_EFFECT_KINDS,
   DEFENSIVE_EFFECT_KINDS,
   RESTRICTABLE_ABILITIES,
   WEAPON_TYPE_NAMES,
@@ -56,6 +57,11 @@ export interface AbilityContext {
 /** Whether `e` works while the unit defends (and does nothing while it attacks). */
 export function isDefensiveEffect(e: AbilityEffect): boolean {
   return DEFENSIVE_EFFECT_KINDS.includes(e.kind);
+}
+
+/** Whether `e` grants the defending unit a core ability (Stealth, Feel No Pain): unit-level, whatever the weapons. */
+export function isCoreAbilityEffect(e: AbilityEffect): boolean {
+  return CORE_ABILITY_EFFECT_KINDS.includes(e.kind);
 }
 
 /** Whether `ability` has an effect that works while its unit defends. */
@@ -230,6 +236,37 @@ export function isUnitLevelOnly(ability: UnitAbility): boolean {
   return ability.effects.length > 0 && ability.effects.every((e) => e.kind === 'mortalWounds');
 }
 
+/** The core abilities the defending unit gains from its active rules, with the rules that grant them. */
+export interface CoreAbilityGrant<T> {
+  /** Every active source of Stealth, in order (empty: no Stealth from rules). */
+  stealth: T[];
+  /** The best Feel No Pain from rules (the lowest X, the first source on a tie), or null for none. */
+  feelNoPain: { on: number; from: T } | null;
+}
+
+/**
+ * The core abilities `abilities` (the defender's, see defensiveAbilitiesFor) grant its unit:
+ * Stealth from any active "Gain Stealth" effect, and the best of the active "Gain Feel No Pain
+ * X+" effects (only one Feel No Pain can be used). Like mortalWoundSources these are unit-level:
+ * the weapon type filter is ignored, the toggle, built-in conditions and target keyword (the
+ * attacking unit's, see defenseContext) still count. A Feel No Pain outside 2+ to 6+ is skipped
+ * (validation flags it).
+ */
+export function grantedCoreAbilities<T extends { ability: UnitAbility }>(abilities: readonly T[], ctx: AbilityContext): CoreAbilityGrant<T> {
+  const out: CoreAbilityGrant<T> = { stealth: [], feelNoPain: null };
+  for (const sourced of abilities) {
+    const needs = abilityNeeds(sourced.ability, null, ctx);
+    if (needs.toggle || needs.conditions.length > 0 || needs.targetKeyword) continue;
+    for (const e of sourced.ability.effects) {
+      if (e.kind === 'stealth' && !out.stealth.includes(sourced)) out.stealth.push(sourced);
+      if (e.kind === 'feelNoPain' && Number.isInteger(e.on) && e.on >= 2 && e.on <= 6 && (out.feelNoPain === null || e.on < out.feelNoPain.on)) {
+        out.feelNoPain = { on: e.on, from: sourced };
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * The mortal wounds `abilities` inflict before the attacks: one source per "Inflict mortal
  * wounds" effect of an ability that is active, whatever the weapons (the weapon type filter is
@@ -303,6 +340,8 @@ export function grantAbilities(base: WeaponAbilities, granted: WeaponAbilities):
   out.lance ||= granted.lance;
   out.twinLinked ||= granted.twinLinked;
   out.torrent ||= granted.torrent;
+  out.ignoresCover ||= granted.ignoresCover;
+  out.ignoresHitModifiers ||= granted.ignoresHitModifiers;
   for (const key of ['sustainedHits', 'blast', 'cleave', 'rapidFire', 'melta'] as const) {
     if (out[key] === null && granted[key] !== null && tryParseDice(granted[key])) out[key] = normaliseDice(granted[key]);
   }
@@ -393,13 +432,16 @@ export const EFFECT_KIND_NAMES: Record<AbilityEffectKind, string> = {
   grant: 'Gain weapon abilities',
   mortalWounds: 'Inflict mortal wounds',
   woundPenalty: 'Enemy -1 to wound',
+  stealth: 'Gain Stealth',
+  feelNoPain: 'Gain Feel No Pain',
 };
 
 const STAT_SHORT = { attacks: 'A', strength: 'S', damage: 'D' } as const;
 
 /**
  * "+1 A", "Improve AP by 1", "+1 to hit", "Critical wounds on 5+", "Re-roll hits of 1", "Gain
- * Lethal Hits", "D6 per model, 4+: 1 MW", "Enemy -1 to wound if S > T".
+ * Lethal Hits", "D6 per model, 4+: 1 MW", "Enemy -1 to wound if S > T", "Gain Stealth", "Gain Feel No
+ * Pain 5+".
  */
 export function effectSummary(e: AbilityEffect): string {
   switch (e.kind) {
@@ -423,6 +465,10 @@ export function effectSummary(e: AbilityEffect): string {
       return `D6 per model, ${e.on}+: ${normaliseDice(e.perSuccess)} MW`;
     case 'woundPenalty':
       return e.strongerOnly ? 'Enemy -1 to wound if S > T' : 'Enemy -1 to wound';
+    case 'stealth':
+      return 'Gain Stealth';
+    case 'feelNoPain':
+      return `Gain Feel No Pain ${e.on}+`;
   }
 }
 

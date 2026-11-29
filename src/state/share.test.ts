@@ -299,6 +299,17 @@ describe('abilities and army rules', () => {
     expect(data.armies).toEqual([{ name: 'Space Marines', abilities: [content(oath())] }]);
   });
 
+  it('round trips rules that grant Stealth or Feel No Pain, and drops a Feel No Pain outside 2+ to 6+', () => {
+    const state = withAbilities();
+    const cover = { ...oath(), id: 'a-cover', name: 'Cover', when: { ...oath().when, toggle: false }, effects: [{ kind: 'stealth' as const }, { kind: 'feelNoPain' as const, on: 5 }] };
+    state.armies[0].abilities = [cover];
+    const data = roundTrip(state);
+    expect(data.armies[0].abilities).toEqual([content(cover)]);
+    const text = serializeShareFile(buildShareFile(state, ['u1'])).replace(/"on":\s*5/, '"on": 7');
+    const parsed = parseShareText(text);
+    expect(parsed.ok && parsed.data.armies[0].abilities[0].effects).toEqual([{ kind: 'stealth' }]);
+  });
+
   it('reads files without abilities or armies (older exports of version 3)', () => {
     const parsed = parseShareText(file([{ name: 'Old', army: null, toughness: 4, save: 3, invuln: null, wounds: 1, keywords: [], weapons: [] }]));
     if (!parsed.ok) throw new Error(parsed.error);

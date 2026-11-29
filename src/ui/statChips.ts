@@ -1,5 +1,5 @@
 import { formatDiceSum, tryParseDice, type DiceExpr } from '../engine/dice';
-import { bonusAttacks, bonusDamage, hitModifier, stealthPenalty, woundModifier } from '../engine/rules';
+import { bonusAttacks, bonusDamage, hitModifier, ignoredHitPenalty, stealthIgnoredBy, stealthPenalty, woundModifier } from '../engine/rules';
 import { activeAbilities, normaliseDice } from '../state/abilities';
 import { pickStats, skillValue } from '../state/presets';
 import { apAmount, applyAbilities, applyDefensiveAbilities, effectSummary, statAmount, woundPenalties, type SourcedAbility } from '../state/unitAbilities';
@@ -105,6 +105,16 @@ export function statChips(
   // "BS 3+ (+1)" while a hit modifier applies (abilities and the defender's Stealth against a
   // ranged weapon, capped at -1 / +1, as in the engine).
   const toHit = hitModifier(resolved, defender);
+  // Ignores Cover / Ignores hit modifiers: say what they cancel (the weapon's ability chip shows the ability itself).
+  const ignored = ignoredHitPenalty(resolved, defender);
+  const ignoredBy = stealthIgnoredBy(resolved, defender);
+  // The part of the ignored penalty that comes from abilities (Stealth is named on its own).
+  const fromAbilities = ignored - (ignoredBy === 'ignoresHitModifiers' ? 1 : 0);
+  const ignoredParts = [ignoredBy === 'ignoresHitModifiers' ? 'the defender’s Stealth (-1 to hit)' : '', fromAbilities > 0 ? `-${fromAbilities} to hit from abilities` : ''].filter(Boolean);
+  const ignoredNote = [
+    ignoredBy === 'ignoresCover' ? ' The defender’s Stealth gives no -1 to hit: this weapon Ignores Cover.' : '',
+    ignoredParts.length > 0 ? ` This weapon ignores hit modifiers, so ${ignoredParts.join(' and ')} ${ignoredParts.length > 1 ? 'are' : 'is'} ignored.` : '',
+  ].join('');
   if (resolved.abilities.torrent) {
     skillChip.replaceChildren(h('span', { class: 'chip-label' }, melee ? 'WS' : 'BS'), ' ', weapon.abilities.torrent ? 'N/A' : h('span', { class: 'chip-bonus' }, 'N/A'));
     skillChip.title = `Torrent${weapon.abilities.torrent ? '' : ` (gained from ${sourcesOf(applied, (e) => e.kind === 'grant' && e.abilities.torrent)})`}: every attack hits automatically, without a hit roll.`;
@@ -114,7 +124,9 @@ export function statChips(
     const fromAbilities = sourcesOf(applied, (e) => e.kind === 'roll' && e.roll === 'hit');
     const stealth = stealthPenalty(resolved, defender) > 0 ? 'the defender’s Stealth (benefit of cover: -1 to hit)' : '';
     const from = [fromAbilities, stealth].filter(Boolean).join(' and ');
-    skillChip.title = `${melee ? 'Weapon' : 'Ballistic'} Skill ${weapon.skill}+, ${text} to hit from ${from}${fromAbilities && stealth ? '. Hit roll modifiers add up to at most +1 / -1.' : ''}`;
+    skillChip.title = `${melee ? 'Weapon' : 'Ballistic'} Skill ${weapon.skill}+, ${text} to hit from ${from}${fromAbilities && stealth ? '. Hit roll modifiers add up to at most +1 / -1.' : '.'}${ignoredNote}`;
+  } else if (ignoredNote !== '') {
+    skillChip.title = `${melee ? 'Weapon' : 'Ballistic'} Skill ${weapon.skill}+.${ignoredNote}`;
   }
 
   // S: "S 4+1".

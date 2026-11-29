@@ -1,5 +1,6 @@
 import { keywordName, keywordRefs, sortKeywordRefs } from '../state/keywords';
 import { defenderOf } from '../state/loadout';
+import type { CoreAbilityGrant, SourcedAbility } from '../state/unitAbilities';
 import type { CustomKeyword, DefenderSelection, Unit } from '../types';
 import { field, h, numberValue, setFieldError } from './dom';
 import { validateDefender } from './validation';
@@ -9,11 +10,16 @@ export interface DefenderPanel {
   render(): void;
 }
 
+/** "Shadowmark Talon" / "Shadowmark Talon and Stealthy": the names of the rules a granted core ability comes from. */
+const sourceNames = (sources: readonly SourcedAbility[]) => [...new Set(sources.map((s) => (s.origin === 'defender' ? s.ability.name : s.from)))].join(' and ');
+
 /**
  * The defender below its unit picker: the number of models (the only thing set here) and the
  * picked unit's stat line (with its core abilities FNP and Stealth) as read-only chips plus its
  * keywords (built-in, then the user's own from `keywords`). The stats are edited in the Units tab. Edits mutate `selection.models` in place
- * and call `onChange`.
+ * and call `onChange`. `granted` gives the core abilities the defender's active rules grant
+ * (see grantedCoreAbilities): the FNP and Stealth chips show the effective ones, naming the rule
+ * they come from when it beats the unit's own.
  */
 export function renderDefenderPanel(
   container: HTMLElement,
@@ -21,6 +27,7 @@ export function renderDefenderPanel(
   unit: () => Unit | undefined,
   onChange: () => void,
   keywords: readonly CustomKeyword[] = [],
+  granted: () => CoreAbilityGrant<SourcedAbility> = () => ({ stealth: [], feelNoPain: null }),
 ): DefenderPanel {
   const models = h('input', { id: 'def-models', type: 'number', inputmode: 'numeric', min: 1, max: 40, value: selection.models });
   const stats = h('div', { class: 'stat-chips defender-stats', 'aria-label': 'Stats of the defending unit' });
@@ -40,13 +47,19 @@ export function renderDefenderPanel(
       .join(', ');
     const chip = (label: string, value: string, title: string) =>
       h('span', { class: 'chip', title }, h('span', { class: 'chip-label' }, label), ' ', value);
+    const rules = granted();
+    const effective = defenderOf(u, selection.models, rules);
+    const fnp = effective.feelNoPain;
+    // The unit's own Feel No Pain wins a tie: a rule is only named when it is better.
+    const fnpFrom = rules.feelNoPain !== null && fnp === rules.feelNoPain.on && fnp !== u.feelNoPain ? `, from ${sourceNames([rules.feelNoPain.from])}` : '';
+    const stealthFrom = !u.stealth && rules.stealth.length > 0 ? `, from ${sourceNames(rules.stealth)}` : '';
     stats.replaceChildren(
       chip('T', String(u.toughness), 'Toughness'),
       chip('Sv', u.save >= 7 ? '–' : `${u.save}+`, 'Armour save'),
       ...(u.invuln === null ? [] : [chip('Inv', `${u.invuln}++`, 'Invulnerable save')]),
       chip('W', String(u.wounds), 'Wounds per model'),
-      ...(u.feelNoPain === null ? [] : [chip('FNP', `${u.feelNoPain}+`, `Feel No Pain ${u.feelNoPain}+: each wound this unit would lose is not lost on a roll of ${u.feelNoPain}+`)]),
-      ...(u.stealth ? [h('span', { class: 'chip', title: 'Stealth: always has the benefit of cover, so ranged attacks against this unit get -1 to hit' }, 'Stealth')] : []),
+      ...(fnp === null ? [] : [chip('FNP', `${fnp}+`, `Feel No Pain ${fnp}+${fnpFrom}: each wound this unit would lose is not lost on a roll of ${fnp}+`)]),
+      ...(effective.stealth ? [h('span', { class: 'chip', title: `Stealth${stealthFrom}: always has the benefit of cover, so ranged attacks against this unit get -1 to hit` }, 'Stealth')] : []),
       ...(keywordText === '' ? [] : [h('span', { class: 'row-abilities' }, h('span', { class: 'visually-hidden' }, 'Keywords: '), keywordText)]),
     );
     const result = validateDefender(defenderOf(u, selection.models));

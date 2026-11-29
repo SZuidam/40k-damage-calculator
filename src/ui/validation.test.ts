@@ -182,6 +182,14 @@ describe('validateAbility', () => {
     expect(validateAbility(ability({ effects: [{ kind: 'woundPenalty', strongerOnly: false }] }))).toEqual({});
   });
 
+  it('accepts Stealth and checks Feel No Pain is 2+ to 6+', () => {
+    expect(validateAbility(ability({ effects: [{ kind: 'stealth' }] }))).toEqual({});
+    expect(validateAbility(ability({ effects: [{ kind: 'feelNoPain', on: 2 }] }))).toEqual({});
+    expect(validateAbility(ability({ effects: [{ kind: 'feelNoPain', on: 6 }] }))).toEqual({});
+    expect(validateAbility(ability({ effects: [{ kind: 'feelNoPain', on: 7 }] })).effects).toMatch(/Feel No Pain/);
+    expect(validateAbility(ability({ effects: [{ kind: 'feelNoPain', on: 1 }] })).effects).toMatch(/Feel No Pain/);
+  });
+
   it('checks the roll and the mortal wounds per success of Inflict mortal wounds', () => {
     const effectError = (effect: AbilityEffect) => validateAbility(ability({ effects: [effect] })).effects;
     expect(effectError({ kind: 'mortalWounds', on: 4, perSuccess: '1' })).toBeUndefined();

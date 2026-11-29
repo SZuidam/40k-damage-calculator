@@ -1,5 +1,5 @@
 import { builtinKeywordNames, type KeywordNames } from '../state/keywords';
-import { abilityNeeds, abilitySummary, conditionName, isDefensiveEffect, isUnitLevelOnly, type AbilityContext, type AbilityOrigin, type SourcedAbility } from '../state/unitAbilities';
+import { abilityNeeds, abilitySummary, conditionName, isCoreAbilityEffect, isDefensiveEffect, isUnitLevelOnly, type AbilityContext, type AbilityOrigin, type SourcedAbility } from '../state/unitAbilities';
 import { WEAPON_TYPE_NAMES, type WeaponType } from '../types';
 import { h } from './dom';
 import { markupToText } from './markup';
@@ -27,6 +27,7 @@ export interface DefenseStatus {
  * doesn't need a weapon: it is rolled for the unit. With `defense` it is one of the defender's
  * abilities: its "target" is the attacking unit, and an ability whose defensive effects all need
  * S > T also needs a ticked weapon of its type with a Strength above the defender's Toughness.
+ * One that grants the defender Stealth or Feel No Pain needs no weapon: the unit has it.
  * `names` names the keywords ("Needs a Gravis target").
  */
 export function abilityStatus(
@@ -42,7 +43,7 @@ export function abilityStatus(
   if (needs.toggle) return { active: false, reason: 'Switched off' };
   if (needs.conditions.length > 0) return { active: false, reason: `Needs: ${needs.conditions.map(conditionName).join(', ')}` };
   if (needs.targetKeyword && when.targetKeyword !== null) return { active: false, reason: `Needs a ${names(when.targetKeyword)} ${defense ? 'attacker' : 'target'}` };
-  if (!defense && isUnitLevelOnly(ability)) return { active: true, reason: '' };
+  if (defense ? ability.effects.some(isCoreAbilityEffect) : isUnitLevelOnly(ability)) return { active: true, reason: '' };
   if (when.weaponType !== 'any' && !carriedTypes.includes(when.weaponType)) return { active: false, reason: `No ${WEAPON_TYPE_NAMES[when.weaponType].toLowerCase()} weapon ticked` };
   if (when.weaponType === 'any' && carriedTypes.length === 0) return { active: false, reason: 'No weapon ticked' };
   if (defense) {

@@ -193,6 +193,16 @@ describe('the attack', () => {
     expect(u.keywords).toEqual(['infantry', 'fly']);
   });
 
+  it('defenderOf merges the core abilities the defender’s rules grant: Stealth from either, the best Feel No Pain', () => {
+    const grant = (stealth: boolean, feelNoPain: number | null) => ({ stealth: stealth ? ['rule'] : [], feelNoPain: feelNoPain === null ? null : { on: feelNoPain, from: 'rule' } });
+    expect(defenderOf(unit({ stealth: true, feelNoPain: 6 }), 5)).toMatchObject({ stealth: true, feelNoPain: 6 });
+    expect(defenderOf(unit({ stealth: true }), 5, grant(false, null))).toMatchObject({ stealth: true, feelNoPain: null });
+    expect(defenderOf(unit(), 5, grant(true, null))).toMatchObject({ stealth: true, feelNoPain: null });
+    expect(defenderOf(unit({ feelNoPain: 6 }), 5, grant(false, 5))).toMatchObject({ stealth: false, feelNoPain: 5 });
+    expect(defenderOf(unit({ feelNoPain: 4 }), 5, grant(false, 5)).feelNoPain).toBe(4);
+    expect(defenderOf(unit(), 5, grant(false, 5)).feelNoPain).toBe(5);
+  });
+
   it('reorderCarried moves the carried rows between their own slots and leaves the others in place', () => {
     const all = [row('a', true, 1), row('b', false, 1), row('c', true, 1), row('d', true, 1), row('e', false, 1)];
     expect(reorderCarried(all, [2, 0, 1]).map((r) => r.weaponId)).toEqual(['d', 'b', 'a', 'c', 'e']);

@@ -5,7 +5,7 @@ import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newL
 import { bannerCss, loadBanners, pruneBanners, saveBanners } from './state/banners';
 import { keywordNames, keywordRefs } from './state/keywords';
 import { loadState, saveState } from './state/storage';
-import { abilitiesFor, activeFor, allAbilities, defensiveAbilitiesFor, mortalWoundSources, pruneToggles, type AbilityContext, type SourcedAbility } from './state/unitAbilities';
+import { abilitiesFor, activeFor, allAbilities, defensiveAbilitiesFor, grantedCoreAbilities, mortalWoundSources, pruneToggles, type AbilityContext, type SourcedAbility } from './state/unitAbilities';
 import { MAX_DAMAGE_REROLL_BELOW, type MortalWoundSource, type StoredWeapon, type Unit, type WeaponProfile } from './types';
 import { renderAbilitiesLine } from './ui/abilitiesLine';
 import { ArmiesPanel } from './ui/armiesPanel';
@@ -84,6 +84,12 @@ function defenseAbilityContext(): AbilityContext {
   return unit ? defenseContext(abilityContext(), unit) : { ...abilityContext(), keywords: null };
 }
 
+/** The core abilities (Stealth, Feel No Pain) the defender's active rules grant it, with the rules they come from. */
+const grantedToDefender = () => grantedCoreAbilities(defenseAbilities(), defenseAbilityContext());
+
+/** Engine input for the defender: `unit` with its number of models and the core abilities its rules grant. */
+const effectiveDefender = (unit: Unit) => defenderOf(unit, state.defender.models, grantedToDefender());
+
 /** The carried weapons of the attacking unit, in firing order (empty without a unit). */
 function carried() {
   const unit = attackingUnit();
@@ -145,7 +151,7 @@ const carriedValid = () => carried().every(({ row, weapon }) => !hasErrors(valid
 
 function defenderValid(): boolean {
   const unit = defendingUnit();
-  return unit !== undefined && !hasErrors(validateDefender(defenderOf(unit, state.defender.models)));
+  return unit !== undefined && !hasErrors(validateDefender(effectiveDefender(unit)));
 }
 
 /** Why Simulate is disabled, or '' when it isn't. */
@@ -172,6 +178,8 @@ function onInputsChanged(): void {
   // the Anti markers on its keywords, Rapid Fire, Melta and Lance on the attack conditions,
   // unit abilities on the conditions, ability toggles, target and ticked weapons.
   loadoutRows.refreshStats();
+  // Stealth and Feel No Pain from the defender's rules follow ticked detachments, toggles and the attacker.
+  defenderPanel.render();
   renderBanners();
   const carriedTypes = carried().map(({ weapon }) => weapon.type);
   abilitiesLine.update(attackAbilities(), carriedTypes, abilityContext());
@@ -224,7 +232,7 @@ function runOptimise(): void {
   if (blockedReason() !== '') return setOptimiseState('invalid');
   // Resolved index i is carried row i.
   // Mortal wounds always come first and aren't reordered.
-  lastOptimise = optimiseOrder(attackerWeapons(), defenderOf(defendingUnit()!, state.defender.models), undefined, attackerMortals());
+  lastOptimise = optimiseOrder(attackerWeapons(), effectiveDefender(defendingUnit()!), undefined, attackerMortals());
   setOptimiseState('ready');
 }
 
@@ -293,7 +301,7 @@ function runSimulation(): void {
   window.setTimeout(() => {
     const weapons = attackerWeapons();
     const mortals = attackerMortals();
-    const defender = defenderOf(defendingUnit()!, state.defender.models);
+    const defender = effectiveDefender(defendingUnit()!);
     const started = performance.now();
     const result = simulate(weapons, defender, state.iterations, undefined, mortals);
     const ms = Math.round(performance.now() - started);
@@ -389,8 +397,9 @@ const loadoutRows = new LoadoutRows($('loadout'), state.attacker, {
   onChange: onInputsChanged,
   unit: attackingUnit,
   defender: () => {
+    // Stealth from a rule shows on the BS chips too.
     const unit = defendingUnit();
-    return unit ? { models: state.defender.models, keywords: unit.keywords, stealth: unit.stealth } : undefined;
+    return unit ? effectiveDefender(unit) : undefined;
   },
   conditions: () => state.conditions,
   abilities: activeAbilitiesFor,
@@ -434,7 +443,7 @@ const defenderPicker = new UnitPicker({
 });
 $('defender-picker').append(defenderPicker.element);
 
-const defenderPanel = renderDefenderPanel($('defender'), state.defender, defendingUnit, onInputsChanged, state.keywords);
+const defenderPanel = renderDefenderPanel($('defender'), state.defender, defendingUnit, onInputsChanged, state.keywords, grantedToDefender);
 // The defender's defensive abilities, under its stats; their toggles share the page's toggle list.
 const defenseLine = renderAbilitiesLine($('defender'), { toggles: state.toggles, onToggle: onInputsChanged, side: 'defense', names });
 

@@ -89,6 +89,8 @@ const DESCRIPTIONS = {
   lance: 'Adds 1 to the wound roll if the bearer charged this turn.',
   twinLinked: 'A failed wound roll is re-rolled once.',
   torrent: 'Every attack hits automatically: no hit roll is made, so the weapon has no BS / WS and scores no critical hits.',
+  ignoresCover: 'The target does not get the benefit of cover against these attacks, so its Stealth gives no -1 to hit.',
+  ignoresHitModifiers: 'Ignores any or all modifiers to the hit roll: penalties (like Stealth or -1 to hit) are ignored, bonuses still count.',
 };
 
 /** The attack condition each conditional ability needs. */
@@ -179,6 +181,20 @@ export const ABILITY_CHOICES: AbilityChoice[] = [
     isActive: (a) => a.torrent,
     apply: (a) => ({ ...a, torrent: true }),
   },
+  {
+    value: 'ignores-cover',
+    label: 'Ignores Cover',
+    description: DESCRIPTIONS.ignoresCover,
+    isActive: (a) => a.ignoresCover,
+    apply: (a) => ({ ...a, ignoresCover: true }),
+  },
+  {
+    value: 'ignores-hit-modifiers',
+    label: 'Ignores hit modifiers',
+    description: DESCRIPTIONS.ignoresHitModifiers,
+    isActive: (a) => a.ignoresHitModifiers,
+    apply: (a) => ({ ...a, ignoresHitModifiers: true }),
+  },
 ];
 
 /** The abilities with X of `key` set (or replaced), stored normalised: " d6 + 2 " → "D6+2". */
@@ -232,6 +248,8 @@ export function activeAbilities(a: WeaponAbilities): ActiveAbility[] {
   if (a.lance) out.push({ key: 'lance', label: 'Lance', description: DESCRIPTIONS.lance, condition: 'charged' });
   if (a.twinLinked) out.push({ key: 'twinLinked', label: 'Twin-linked', description: DESCRIPTIONS.twinLinked });
   if (a.torrent) out.push({ key: 'torrent', label: 'Torrent', description: DESCRIPTIONS.torrent });
+  if (a.ignoresCover) out.push({ key: 'ignoresCover', label: 'Ignores Cover', description: DESCRIPTIONS.ignoresCover });
+  if (a.ignoresHitModifiers) out.push({ key: 'ignoresHitModifiers', label: 'Ignores hit modifiers', description: DESCRIPTIONS.ignoresHitModifiers });
   return out;
 }
 
@@ -294,6 +312,8 @@ export function sameAbilities(a: WeaponAbilities, b: WeaponAbilities): boolean {
     a.lance === b.lance &&
     a.twinLinked === b.twinLinked &&
     a.torrent === b.torrent &&
+    a.ignoresCover === b.ignoresCover &&
+    a.ignoresHitModifiers === b.ignoresHitModifiers &&
     sameValue('sustainedHits') &&
     sameValue('blast') &&
     sameValue('cleave') &&

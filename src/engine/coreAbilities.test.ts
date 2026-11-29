@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { breakdown } from './breakdown';
 import { exactResult, mortalKernel, weaponKernel } from './exact';
 import { mulberry32 } from './rng';
-import { createAttackContext, feelNoPainFails, hitChance, hitModifier, rollFeelNoPain, stealthPenalty, thin } from './rules';
+import { createAttackContext, feelNoPainFails, hitChance, hitModifier, ignoredHitPenalty, rollFeelNoPain, stealthIgnoredBy, stealthPenalty, thin } from './rules';
 import { simulate } from './simulate';
 import { defender, mortal, weapon } from './testFixtures';
 
@@ -39,6 +39,55 @@ describe('Stealth', () => {
     // BS 2+ with -1: a 2 misses, 3–6 hit; Sustained Hits still triggers on every 6.
     const ctx = createAttackContext(weapon('Gun', 1, '1', 2, 4, 0, '1', { sustainedHits: '1' }), stealthy);
     expect(hitChance(ctx)).toBeCloseTo(4 / 6, 12);
+  });
+});
+
+describe('Ignores Cover and Ignores hit modifiers', () => {
+  const stealthy = defender(10, 4, 3, 2, null, [], { stealth: true });
+  const gun = (abilities = {}, hit = 0) => weapon('Gun', 10, '2', 3, 4, 0, '1', abilities, {}, { hit });
+
+  it('Ignores Cover cancels Stealth, keeping the other modifiers', () => {
+    expect(stealthPenalty(gun({ ignoresCover: true }), stealthy)).toBe(0);
+    expect(stealthIgnoredBy(gun({ ignoresCover: true }), stealthy)).toBe('ignoresCover');
+    expect(stealthIgnoredBy(gun({ ignoresCover: true }), defender(10, 4, 3, 2))).toBeNull();
+    expect(stealthIgnoredBy({ ...gun({ ignoresCover: true }), type: 'melee' }, stealthy)).toBeNull();
+    expect(stealthIgnoredBy(gun(), stealthy)).toBeNull();
+    expect(hitModifier(gun({ ignoresCover: true }), stealthy)).toBe(0);
+    expect(hitModifier(gun({ ignoresCover: true }, 1), stealthy)).toBe(1);
+    expect(hitModifier(gun({ ignoresCover: true }, -1), stealthy)).toBe(-1);
+    expect(ignoredHitPenalty(gun({ ignoresCover: true }), stealthy)).toBe(0);
+    expect(hitChance(createAttackContext(gun({ ignoresCover: true }), stealthy))).toBeCloseTo(4 / 6, 12);
+  });
+
+  it('Ignores hit modifiers drops Stealth and a net penalty from abilities, and keeps a bonus', () => {
+    const ignoring = (hit = 0) => gun({ ignoresHitModifiers: true }, hit);
+    expect(stealthPenalty(ignoring(), stealthy)).toBe(0);
+    expect(stealthIgnoredBy(ignoring(), stealthy)).toBe('ignoresHitModifiers');
+    expect(hitModifier(ignoring(), stealthy)).toBe(0);
+    expect(hitModifier(ignoring(-1), defender(10, 4, 3, 2))).toBe(0);
+    // A +1 to hit stays, and Stealth no longer cancels it.
+    expect(hitModifier(ignoring(1), stealthy)).toBe(1);
+    expect(ignoredHitPenalty(ignoring(-1), stealthy)).toBe(2);
+    expect(ignoredHitPenalty(ignoring(1), stealthy)).toBe(1);
+    expect(ignoredHitPenalty(ignoring(1), defender(10, 4, 3, 2))).toBe(0);
+    expect(ignoredHitPenalty(gun({}, -1), stealthy)).toBe(0);
+    // With both, Ignores Cover is named for Stealth.
+    expect(stealthIgnoredBy(gun({ ignoresCover: true, ignoresHitModifiers: true }), stealthy)).toBe('ignoresCover');
+    expect(hitChance(createAttackContext(ignoring(-1), stealthy))).toBeCloseTo(4 / 6, 12);
+  });
+
+  it('matches between the simulation and the exact engine and shows in the breakdown', () => {
+    const w = gun({ ignoresHitModifiers: true }, -1);
+    const exact = exactResult([w], stealthy);
+    const sim = simulate([w], stealthy, 50_000, mulberry32(7));
+    expect(Math.abs(sim.total.modelsDestroyed - exact.expectedModelsDestroyed)).toBeLessThan(0.03 * exact.expectedModelsDestroyed);
+    // Same as without Stealth or the -1: BS 3+ unmodified.
+    expect(exact.expectedModelsDestroyed).toBeCloseTo(exactResult([gun()], defender(10, 4, 3, 2)).expectedModelsDestroyed, 12);
+    const [b] = breakdown([w], stealthy).weapons;
+    expect(b.stealth).toBe(false);
+    expect(b.stealthIgnoredBy).toBe('ignoresHitModifiers');
+    expect(b.ignoredHitPenalty).toBe(2);
+    expect(b.hitModifier).toBe(0);
   });
 });
 

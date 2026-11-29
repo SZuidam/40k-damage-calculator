@@ -89,10 +89,22 @@ function hitNote(b: WeaponBreakdown): string {
   return `The hit roll ${passText(b.hit)} (${why.join(', ')}); an unmodified 1 always fails.`;
 }
 
-/** The note on Stealth, when it gives this weapon -1 to hit. */
+/**
+ * The note on Stealth, when it gives this weapon -1 to hit, or when Ignores Cover / Ignores hit
+ * modifiers cancels it.
+ */
 function stealthNote(b: WeaponBreakdown): string | null {
+  if (b.stealthIgnoredBy === 'ignoresCover') return 'Stealth: the target has the benefit of cover, but this weapon Ignores Cover, so there is no -1 to hit.';
+  if (b.stealthIgnoredBy === 'ignoresHitModifiers') return 'Stealth: the target has the benefit of cover, but this weapon ignores hit modifiers, so its -1 to hit is ignored.';
   if (!b.stealth) return null;
   return 'Stealth: the target always has the benefit of cover, so ranged attacks get -1 to hit (hit roll modifiers add up to at most +1 / -1).';
+}
+
+/** The note on Ignores hit modifiers, when it ignores a -1 to hit from abilities (Stealth has its own note). */
+function ignoredHitNote(b: WeaponBreakdown): string | null {
+  const fromAbilities = b.ignoredHitPenalty - (b.stealthIgnoredBy === 'ignoresHitModifiers' ? 1 : 0);
+  if (fromAbilities <= 0) return null;
+  return `Ignores hit modifiers: the -${fromAbilities} to hit from abilities is ignored; bonuses to the hit roll still count.`;
 }
 
 /**
@@ -155,6 +167,7 @@ export function weaponCalc(b: WeaponBreakdown, index: number, defender: Defender
     notes: notes(
       hitNote(b),
       stealthNote(b),
+      ignoredHitNote(b),
       rerollNote(b.hit, 'hit'),
       b.sustained === null || b.torrent
         ? null

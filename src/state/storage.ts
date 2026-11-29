@@ -328,6 +328,8 @@ function toAbilities(value: unknown): WeaponAbilities {
     lance: value.lance === true,
     twinLinked: value.twinLinked === true,
     torrent: value.torrent === true,
+    ignoresCover: value.ignoresCover === true,
+    ignoresHitModifiers: value.ignoresHitModifiers === true,
     notVsMonsterVehicle: toRestrictions(value.notVsMonsterVehicle, { sustainedHits, devastatingWounds }),
   };
 }
@@ -432,7 +434,8 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 
 /**
  * One effect of an ability. An unknown kind or a missing / mistyped field drops it; numbers out
- * of range are kept for validation to flag (the engine ignores them).
+ * of range are kept for validation to flag (the engine ignores them), except a Feel No Pain
+ * outside 2+ to 6+, which is dropped like the unit's own.
  */
 export function toAbilityEffect(value: unknown): AbilityEffect | null {
   if (!isRecord(value)) return null;
@@ -455,6 +458,11 @@ export function toAbilityEffect(value: unknown): AbilityEffect | null {
       return finite(value.on) && typeof value.perSuccess === 'string' ? { kind: 'mortalWounds', on: value.on, perSuccess: value.perSuccess } : null;
     case 'woundPenalty':
       return typeof value.strongerOnly === 'boolean' ? { kind: 'woundPenalty', strongerOnly: value.strongerOnly } : null;
+    case 'stealth':
+      return { kind: 'stealth' };
+    case 'feelNoPain':
+      // Like the unit's own Feel No Pain: anything but 2+ to 6+ is dropped.
+      return typeof value.on === 'number' && Number.isInteger(value.on) && value.on >= 2 && value.on <= 6 ? { kind: 'feelNoPain', on: value.on } : null;
     default:
       return null;
   }

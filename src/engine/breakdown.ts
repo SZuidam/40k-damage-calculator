@@ -15,6 +15,8 @@ import {
   isCriticalWound,
   isRerolled,
   saveChance,
+  ignoredHitPenalty,
+  stealthIgnoredBy,
   stealthPenalty,
   woundRollFaces,
   woundSucceeds,
@@ -98,6 +100,10 @@ export interface WeaponBreakdown {
   hits: number;
   /** The defender's Stealth gives this (ranged) weapon -1 to hit (part of `hitModifier`). */
   stealth: boolean;
+  /** The defender has Stealth against this ranged weapon, but Ignores Cover or Ignores hit modifiers cancels it. */
+  stealthIgnoredBy: 'ignoresCover' | 'ignoresHitModifiers' | null;
+  /** How much Ignores hit modifiers takes off the hit roll's penalties (Stealth and a net negative from abilities). */
+  ignoredHitPenalty: number;
   /** Critical hits that wound automatically (Lethal Hits). */
   lethal: number;
   /** Hits that roll to wound: hits − lethal. */
@@ -260,6 +266,8 @@ export function weaponBreakdown(weapon: WeaponProfile, defender: DefenderProfile
     extraHits,
     hits,
     stealth: !ctx.torrent && stealthPenalty(weapon, defender) > 0,
+    stealthIgnoredBy: ctx.torrent ? null : stealthIgnoredBy(weapon, defender),
+    ignoredHitPenalty: ctx.torrent ? 0 : ignoredHitPenalty(weapon, defender),
     lethal,
     woundRolls,
     strengthVsToughness: ctx.woundTarget,

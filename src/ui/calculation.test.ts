@@ -144,6 +144,18 @@ describe('core abilities', () => {
     expect(melee.notes.some((n) => n.startsWith('Stealth'))).toBe(false);
   });
 
+  it('explains Ignores Cover and Ignores hit modifiers on the hit roll', () => {
+    const target = defender(10, 4, 3, 2, null, [], { stealth: true });
+    const hitsOf = (w: typeof boltRifles) => weaponCalc(breakdown([w], target).weapons[0], 0, target).lines.find((l) => l.step === 'Hits')!;
+    const cover = hitsOf({ ...boltRifles, abilities: { ...boltRifles.abilities, ignoresCover: true } });
+    expect(cover.formula).toBe('10 × 4/6');
+    expect(cover.notes[1]).toBe('Stealth: the target has the benefit of cover, but this weapon Ignores Cover, so there is no -1 to hit.');
+    const ignoring = hitsOf({ ...boltRifles, abilities: { ...boltRifles.abilities, ignoresHitModifiers: true }, modifiers: { ...boltRifles.modifiers, hit: -1 } });
+    expect(ignoring.formula).toBe('10 × 4/6');
+    expect(ignoring.notes[1]).toMatch(/ignores hit modifiers, so its -1 to hit is ignored/);
+    expect(ignoring.notes[2]).toBe('Ignores hit modifiers: the -1 to hit from abilities is ignored; bonuses to the hit roll still count.');
+  });
+
   it('names the core abilities in the defender line', () => {
     const text = calculationText(breakdown([boltRifles], gravis), { ...gravis, stealth: true, feelNoPain: 5 });
     expect(text.split('\n')[0]).toBe('Against 5 models · T 4 · Sv 3+ · 3 W each · Feel No Pain 5+ · Stealth');

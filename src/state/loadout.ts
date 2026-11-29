@@ -1,7 +1,7 @@
 import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderProfile, type DefenderSelection, type KeywordRef, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
 import { keywordRefs } from './keywords';
 import { byName, pickStats } from './presets';
-import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext } from './unitAbilities';
+import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext, type CoreAbilityGrant } from './unitAbilities';
 
 /** How many of a weapon a unit carries when it is first picked: units usually start at 5 models. */
 export const DEFAULT_WEAPON_COUNT = 5;
@@ -170,8 +170,13 @@ export function resolveLoadout(unit: Unit, rows: readonly LoadoutRow[], conditio
   });
 }
 
-/** The engine's defender: the unit's stat line with `models` models. Shares no arrays with the unit. */
-export function defenderOf(unit: Unit, models: number): DefenderProfile {
+/**
+ * The engine's defender: the unit's stat line with `models` models. Shares no arrays with the
+ * unit. With `granted` (see grantedCoreAbilities) the core abilities its rules grant are merged
+ * in: Stealth from the unit or a rule, and the best Feel No Pain of the unit's own and the rules'.
+ */
+export function defenderOf(unit: Unit, models: number, granted?: CoreAbilityGrant<unknown>): DefenderProfile {
+  const ruleFnp = granted?.feelNoPain?.on ?? null;
   return {
     models,
     toughness: unit.toughness,
@@ -179,8 +184,8 @@ export function defenderOf(unit: Unit, models: number): DefenderProfile {
     invuln: unit.invuln,
     wounds: unit.wounds,
     keywords: [...unit.keywords],
-    stealth: unit.stealth,
-    feelNoPain: unit.feelNoPain,
+    stealth: unit.stealth || (granted?.stealth.length ?? 0) > 0,
+    feelNoPain: ruleFnp === null ? unit.feelNoPain : unit.feelNoPain === null ? ruleFnp : Math.min(unit.feelNoPain, ruleFnp),
   };
 }
 

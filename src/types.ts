@@ -84,6 +84,16 @@ export interface WeaponAbilities {
    */
   torrent: boolean;
   /**
+   * Ignores Cover: the target's benefit of cover (Stealth) doesn't apply to these attacks, so
+   * Stealth gives them no -1 to hit.
+   */
+  ignoresCover: boolean;
+  /**
+   * Ignores hit modifiers: the attacker may ignore any or all modifiers to the hit roll. It
+   * ignores the penalties (the target's Stealth, a net -1 from abilities) and keeps the bonuses.
+   */
+  ignoresHitModifiers: boolean;
+  /**
    * The abilities of this weapon that only work against non-MONSTER / non-VEHICLE targets
    * ("Sustained Hits 1 (non-Monster/Vehicle)"): against a target with either keyword they don't
    * apply. In RESTRICTABLE_ABILITIES order without duplicates; [] for none. Only the abilities
@@ -100,7 +110,7 @@ export type RestrictableAbility = (typeof RESTRICTABLE_ABILITIES)[number];
 export const MONSTER_VEHICLE: readonly DefenderKeyword[] = ['monster', 'vehicle'];
 
 export function noAbilities(): WeaponAbilities {
-  return { lethalHits: false, sustainedHits: null, devastatingWounds: false, blast: null, cleave: null, anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, notVsMonsterVehicle: [] };
+  return { lethalHits: false, sustainedHits: null, devastatingWounds: false, blast: null, cleave: null, anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, ignoresCover: false, ignoresHitModifiers: false, notVsMonsterVehicle: [] };
 }
 
 /**
@@ -356,10 +366,24 @@ export type AbilityEffect =
    * defender. With `strongerOnly`, only for attacks whose Strength (after the attacker's
    * abilities) is greater than this unit's Toughness. Ignored while the unit attacks.
    */
-  | { kind: 'woundPenalty'; strongerOnly: boolean };
+  | { kind: 'woundPenalty'; strongerOnly: boolean }
+  /**
+   * Defensive: the unit gains the core ability Stealth while it is the defender (like
+   * `Unit.stealth`). Unit-level: it ignores the ability's weapon type. Ignored while it attacks.
+   */
+  | { kind: 'stealth' }
+  /**
+   * Defensive: the unit gains Feel No Pain `on`+ (2–6) while it is the defender. With Feel No
+   * Pain from several sources (the unit's own included), the best one counts. Unit-level, like
+   * `stealth`. Ignored while it attacks.
+   */
+  | { kind: 'feelNoPain'; on: number };
 
 /** The effect kinds that work while the unit defends (and do nothing while it attacks). */
-export const DEFENSIVE_EFFECT_KINDS: readonly AbilityEffect['kind'][] = ['woundPenalty'];
+export const DEFENSIVE_EFFECT_KINDS: readonly AbilityEffect['kind'][] = ['woundPenalty', 'stealth', 'feelNoPain'];
+
+/** The defensive effect kinds that grant the defending unit a core ability: they change its profile, not the attacks. */
+export const CORE_ABILITY_EFFECT_KINDS: readonly AbilityEffect['kind'][] = ['stealth', 'feelNoPain'];
 
 export type AbilityEffectKind = AbilityEffect['kind'];
 

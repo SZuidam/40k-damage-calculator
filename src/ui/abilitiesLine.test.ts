@@ -52,6 +52,20 @@ describe('abilityStatus', () => {
     expect(abilityStatus(hide, ['ranged'], ctx, defense(['ranged', 3])).active).toBe(true);
   });
 
+  it('for the defender: Stealth and Feel No Pain need no weapon, only the toggle, conditions and attacker keyword', () => {
+    const talon = sourced({ weaponType: 'melee' });
+    talon.ability.effects = [{ kind: 'stealth' }];
+    talon.origin = 'defenderDetachment';
+    const defense = { toughness: 4, weapons: [] };
+    expect(abilityStatus(talon, [], ctx, defense)).toEqual({ active: true, reason: '' });
+    talon.ability.effects = [{ kind: 'feelNoPain', on: 5 }, { kind: 'woundPenalty', strongerOnly: true }];
+    expect(abilityStatus(talon, ['ranged'], ctx, { toughness: 4, weapons: [{ type: 'ranged', strength: 3 }] })).toEqual({ active: true, reason: '' });
+    talon.ability.when = { ...talon.ability.when, toggle: true };
+    expect(abilityStatus(talon, [], ctx, defense).reason).toBe('Switched off');
+    talon.ability.when = { ...talon.ability.when, toggle: false, targetKeyword: 'monster' };
+    expect(abilityStatus(talon, [], ctx, defense).reason).toBe('Needs a Monster attacker');
+  });
+
   it('needs no weapon for an ability that only inflicts mortal wounds', () => {
     const hammer = sourced({ conditions: ['charged'], weaponType: 'melee' });
     hammer.ability.effects = [{ kind: 'mortalWounds', on: 4, perSuccess: '1' }];

@@ -19,6 +19,7 @@ import {
   hasUnitKeyword,
   isDefensiveOnly,
   effectSummary,
+  grantedCoreAbilities,
   isActive,
   isUnitLevelOnly,
   mortalWoundSources,
@@ -189,6 +190,8 @@ describe('applyAbilities', () => {
 
   it('grants Torrent', () => {
     expect(grantAbilities(noAbilities(), { ...noAbilities(), torrent: true }).torrent).toBe(true);
+    expect(grantAbilities(noAbilities(), { ...noAbilities(), ignoresCover: true, ignoresHitModifiers: true })).toEqual({ ...noAbilities(), ignoresCover: true, ignoresHitModifiers: true });
+    expect(grantAbilities({ ...noAbilities(), ignoresCover: true }, noAbilities()).ignoresCover).toBe(true);
   });
 
   it('ignores out-of-range values (validation flags them)', () => {
@@ -392,6 +395,68 @@ describe('defensive abilities', () => {
     expect(effectSummary({ kind: 'woundPenalty', strongerOnly: true })).toBe('Enemy -1 to wound if S > T');
     expect(effectSummary({ kind: 'woundPenalty', strongerOnly: false })).toBe('Enemy -1 to wound');
     expect(abilitySummary(ironHide)).toBe('Enemy -1 to wound if S > T');
+  });
+});
+
+describe('core abilities from rules', () => {
+  const stealthy = ability('Shadowmark', [{ kind: 'stealth' }]);
+  const fnp = (name: string, on: number, overrides: Partial<UnitAbility> = {}) => ability(name, [{ kind: 'feelNoPain', on }], overrides);
+  const talon: Detachment = { id: 'talon', name: 'Shadowmark Talon', abilities: [stealthy] };
+  const army: Army = { id: 'sm', name: 'Space Marines', abilities: [], detachments: [talon] };
+  const sourced = (...abilities: UnitAbility[]) => abilities.map((a) => ({ ability: a, origin: 'defenderDetachment' as const, from: 'Shadowmark Talon' }));
+
+  it('are defensive: the defender picks them up and the attack leaves them out', () => {
+    expect(isDefensiveOnly(stealthy)).toBe(true);
+    expect(isDefensiveOnly(fnp('Tough', 5))).toBe(true);
+    expect(defensiveAbilitiesFor(unit(), army, [talon]).map((a) => [a.ability.name, a.origin, a.from])).toEqual([['Shadowmark', 'defenderDetachment', 'Shadowmark Talon']]);
+    expect(abilitiesFor(unit(), null, army, [talon])).toEqual([]);
+    // They change nothing about the attacks themselves.
+    const profile = weapon('Gun', 5, '2', 3, 5, 0, '1');
+    expect(applyAbilities(profile, [stealthy, fnp('Tough', 5)])).toEqual(profile);
+    expect(applyDefensiveAbilities(profile, [stealthy, fnp('Tough', 5)], 4)).toBe(profile);
+  });
+
+  it('grants Stealth from a ticked detachment, whatever the weapon type', () => {
+    const meleeOnly = ability('Odd', [{ kind: 'stealth' }], { when: { toggle: false, conditions: [], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
+    const granted = grantedCoreAbilities(sourced(stealthy, meleeOnly), ctx());
+    expect(granted.stealth.map((s) => s.ability.name)).toEqual(['Shadowmark', 'Odd']);
+    expect(granted.feelNoPain).toBeNull();
+    expect(grantedCoreAbilities([], ctx())).toEqual({ stealth: [], feelNoPain: null });
+  });
+
+  it('only for units with the rule’s keyword', () => {
+    const gravisOnly = ability('Gravis stealth', [{ kind: 'stealth' }], { when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: ['k-gravis'] } });
+    const det: Detachment = { id: 'd', name: 'D', abilities: [gravisOnly] };
+    expect(defensiveAbilitiesFor(unit(), army, [det])).toEqual([]);
+    expect(grantedCoreAbilities(defensiveAbilitiesFor(unit({ customKeywords: ['k-gravis'] }), army, [det]), ctx()).stealth).toHaveLength(1);
+  });
+
+  it('needs the toggle, the built-in conditions and the attacker keyword', () => {
+    const toggled = ability('Toggled', [{ kind: 'stealth' }], { when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    expect(grantedCoreAbilities(sourced(toggled), ctx()).stealth).toEqual([]);
+    expect(grantedCoreAbilities(sourced(toggled), ctx({ toggles: ['a-Toggled'] })).stealth).toHaveLength(1);
+    const charged = fnp('Charged', 4, { when: { toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    expect(grantedCoreAbilities(sourced(charged), ctx()).feelNoPain).toBeNull();
+    expect(grantedCoreAbilities(sourced(charged), ctx({ conditions: { halfRange: false, charged: true } })).feelNoPain?.on).toBe(4);
+    const vsMonster = fnp('Vs monster', 4, { when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
+    expect(grantedCoreAbilities(sourced(vsMonster), ctx()).feelNoPain).toBeNull();
+    expect(grantedCoreAbilities(sourced(vsMonster), ctx({ keywords: ['monster'] })).feelNoPain?.on).toBe(4);
+  });
+
+  it('keeps the best Feel No Pain, the first source on a tie, and skips invalid ones', () => {
+    const [six, four, otherFour, bad] = sourced(fnp('Six', 6), fnp('Four', 4), fnp('Other four', 4), fnp('Bad', 1));
+    const granted = grantedCoreAbilities([six, bad, four, otherFour], ctx());
+    expect(granted.feelNoPain).toEqual({ on: 4, from: four });
+    expect(grantedCoreAbilities(sourced(fnp('Seven', 7), fnp('Half', 4.5)), ctx()).feelNoPain).toBeNull();
+  });
+
+  it('summarises the effects', () => {
+    expect(effectSummary({ kind: 'stealth' })).toBe('Gain Stealth');
+    expect(effectSummary({ kind: 'feelNoPain', on: 5 })).toBe('Gain Feel No Pain 5+');
+    expect(abilitySummary(ability('Both', [{ kind: 'stealth' }, { kind: 'feelNoPain', on: 6 }]))).toBe('Gain Stealth, Gain Feel No Pain 6+');
+    const copy = copyAbility(fnp('Tough', 5));
+    expect(sameAbilityContent(copy, fnp('Tough', 5))).toBe(true);
+    expect(sameAbilityContent(copy, fnp('Tough', 4))).toBe(false);
   });
 });
 

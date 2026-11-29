@@ -233,7 +233,10 @@ export function effectError(e: AbilityEffect): string | undefined {
     case 'reroll':
     case 'rerollDamage':
     case 'woundPenalty':
+    case 'stealth':
       return undefined;
+    case 'feelNoPain':
+      return feelNoPainError(e.on);
     case 'grant':
       return activeAbilities(e.abilities).length === 0 ? 'Pick at least one weapon ability to gain' : abilityError(e.abilities);
     case 'mortalWounds':

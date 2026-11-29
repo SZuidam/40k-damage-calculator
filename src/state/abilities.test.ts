@@ -47,6 +47,8 @@ describe('ability choices', () => {
       'Lance',
       'Twin-linked',
       'Torrent',
+      'Ignores Cover',
+      'Ignores hit modifiers',
     ]);
     expect(ABILITY_CHOICES.filter(isAntiChoice).map((c) => c.keyword)).toEqual(['vehicle', 'monster', 'psyker', 'infantry', 'fly']);
     expect(ABILITY_CHOICES.filter(isAntiChoice).every((c) => !isValueChoice(c))).toBe(true);
@@ -96,10 +98,26 @@ describe('activeAbilities', () => {
   });
 
   it('marks the abilities with an X as editable', () => {
-    const all = { lethalHits: true, sustainedHits: '1', devastatingWounds: true, blast: 'D3', cleave: '1', anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, notVsMonsterVehicle: [] };
+    const all = { lethalHits: true, sustainedHits: '1', devastatingWounds: true, blast: 'D3', cleave: '1', anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, ignoresCover: false, ignoresHitModifiers: false, notVsMonsterVehicle: [] };
     expect(activeAbilities(all).map((a) => a.valueKey)).toEqual([undefined, 'sustainedHits', undefined, 'blast', 'cleave']);
     expect(activeAbilities(all).find((a) => a.key === 'blast')?.description).toBe('Adds D3 attacks per model for every 5 models in the target unit.');
     expect(activeAbilities(all).find((a) => a.key === 'cleave')?.description).toMatch(/^Adds 1 attack per model/);
+  });
+});
+
+describe('Ignores Cover and Ignores hit modifiers', () => {
+  it('are added straight away, listed after Torrent and compared', () => {
+    const cover = ABILITY_CHOICES.find((c) => c.value === 'ignores-cover')!;
+    const hit = ABILITY_CHOICES.find((c) => c.value === 'ignores-hit-modifiers')!;
+    expect(isValueChoice(cover) || isAntiChoice(cover)).toBe(false);
+    const both = (hit as FlagAbilityChoice).apply((cover as FlagAbilityChoice).apply({ ...noAbilities(), torrent: true }));
+    expect(both).toEqual({ ...noAbilities(), torrent: true, ignoresCover: true, ignoresHitModifiers: true });
+    expect(cover.isActive(both) && hit.isActive(both)).toBe(true);
+    expect(abilitiesSummary(both)).toBe('Torrent, Ignores Cover, Ignores hit modifiers');
+    expect(withoutAbility(both, 'ignoresCover')).toEqual({ ...noAbilities(), torrent: true, ignoresHitModifiers: true });
+    expect(sameAbilities(both, { ...both, ignoresCover: false })).toBe(false);
+    expect(sameAbilities(both, { ...both, ignoresHitModifiers: false })).toBe(false);
+    expect(sameAbilities(both, { ...both })).toBe(true);
   });
 });
 

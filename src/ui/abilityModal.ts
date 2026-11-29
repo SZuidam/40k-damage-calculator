@@ -1,9 +1,10 @@
 import { UNKNOWN_KEYWORD, isBuiltinKeyword, keywordNames, sortKeywordRefs } from '../state/keywords';
-import { BUILTIN_CONDITIONS, conditionSummary, copyAbility, emptyGrant, hasDefensiveEffect, isDefensiveOnly, newAbility, sortConditions } from '../state/unitAbilities';
+import { BUILTIN_CONDITIONS, conditionSummary, copyAbility, emptyGrant, hasDefensiveEffect, isCoreAbilityEffect, isDefensiveOnly, newAbility, sortConditions } from '../state/unitAbilities';
 import { DEFENDER_KEYWORDS, KEYWORD_NAMES, WEAPON_TYPE_NAMES, type AbilityEffect, type AbilityTarget, type CustomKeyword, type KeywordRef, type UnitAbility, type WeaponType } from '../types';
 import { h, select, setFieldError, type Option, type OptionGroup } from './dom';
 import { openModal } from './modal';
 import { renderMarkup } from './markup';
+import { FEEL_NO_PAIN_OPTIONS } from './statFields';
 import { MAX_DESCRIPTION, MAX_EFFECTS, MAX_WEAPON_NAME, hasErrors, validateAbility } from './validation';
 import { weaponAbilityEditor } from './weaponAbilityEditor';
 
@@ -40,6 +41,8 @@ const EFFECT_CHOICES: { value: string; label: string; create: () => AbilityEffec
   { value: 'grant', label: 'Gain weapon abilities', create: emptyGrant, matches: (e) => e.kind === 'grant' },
   { value: 'mortal-wounds', label: 'Inflict mortal wounds', create: () => ({ kind: 'mortalWounds', on: 4, perSuccess: '1' }), matches: (e) => e.kind === 'mortalWounds' },
   { value: 'wound-penalty', label: 'Defensive: enemy -1 to wound', create: () => ({ kind: 'woundPenalty', strongerOnly: true }), matches: (e) => e.kind === 'woundPenalty' },
+  { value: 'stealth', label: 'Defensive: Stealth', create: () => ({ kind: 'stealth' }), matches: (e) => e.kind === 'stealth' },
+  { value: 'feel-no-pain', label: 'Defensive: Feel No Pain X+', create: () => ({ kind: 'feelNoPain', on: 5 }), matches: (e) => e.kind === 'feelNoPain' },
 ];
 
 const AMOUNT_OPTIONS = [1, 2, 3, 4, 5, 6].map((v) => ({ value: v, label: `+${v}` }));
@@ -234,6 +237,10 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
             return [];
           case 'woundPenalty':
             return [numberSelect('When', PENALTY_OPTIONS, e.strongerOnly ? 'stronger' : 'always', (v) => (e.strongerOnly = v === 'stronger'), i)];
+          case 'stealth':
+            return [h('span', { class: 'effect-note effect-note--nowrap', title: 'Ranged attacks against this unit get -1 to hit (the benefit of cover).' }, '-1 to hit (ranged)')];
+          case 'feelNoPain':
+            return [numberSelect('Feel No Pain', FEEL_NO_PAIN_OPTIONS, e.on, (v) => (e.on = Number(v)), i)];
           case 'mortalWounds': {
             const perSuccess = h('input', {
               id: id(`effect-${i}-per-success`),
@@ -303,6 +310,8 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
 
       // Mortal wounds are unit-level: say so when the ability also filters by weapon type.
       const mortalNote = h('p', { class: 'modal-hint effect-mortal-note', hidden: true }, 'Mortal wounds ignore the Weapons filter: they are rolled for the unit, before any weapon.');
+      // Stealth and Feel No Pain are the unit's: likewise when the ability filters by weapon type.
+      const coreNote = h('p', { class: 'modal-hint effect-core-note', hidden: true }, 'Stealth and Feel No Pain ignore the Weapons filter: the unit has them against every attack.');
       // Defensive effects work while the unit is the defender, where When reads from the attack's side.
       const defenseNote = h('p', { class: 'modal-hint effect-defense-note', hidden: true });
 
@@ -310,6 +319,7 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
       let nameTouched = initial !== undefined;
       const validate = () => {
         mortalNote.hidden = draft.when.weaponType === 'any' || !draft.effects.some((e) => e.kind === 'mortalWounds');
+        coreNote.hidden = draft.when.weaponType === 'any' || !draft.effects.some(isCoreAbilityEffect);
         defenseNote.hidden = !hasDefensiveEffect(draft);
         defenseNote.textContent = draft.appliesTo === 'ledUnit'
           ? 'Defensive effects only work for this unit itself: the defender on the main page has no leader, so they don’t apply to the unit it leads.'
@@ -367,6 +377,7 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
           h('h3', { id: id('effects-title') }, 'Effects'),
           effectList,
           mortalNote,
+          coreNote,
           defenseNote,
           h('div', { class: 'panel-actions-group' }, addEffect),
         ),

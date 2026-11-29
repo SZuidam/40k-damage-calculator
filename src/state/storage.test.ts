@@ -313,6 +313,7 @@ describe('weapon abilities on load', () => {
   it('only takes true for the on / off abilities', () => {
     expect(loadAbilities({ lance: 'yes', twinLinked: 1, lethalHits: true })).toEqual({ ...noAbilities(), lethalHits: true });
     expect(loadAbilities({ lance: true, twinLinked: true })).toEqual({ ...noAbilities(), lance: true, twinLinked: true });
+    expect(loadAbilities({ ignoresCover: true, ignoresHitModifiers: 'yes' })).toEqual({ ...noAbilities(), ignoresCover: true });
   });
 
   it('round trips every ability', () => {
@@ -330,6 +331,8 @@ describe('weapon abilities on load', () => {
       lance: true,
       twinLinked: true,
       torrent: true,
+      ignoresCover: true,
+      ignoresHitModifiers: true,
       notVsMonsterVehicle: ['sustainedHits', 'devastatingWounds'],
     };
     saveState(state, storage);
@@ -483,6 +486,15 @@ describe('mortal wounds and attacker models', () => {
       { kind: 'woundPenalty', strongerOnly: false },
     ]);
     expect(effectsOf([{ kind: 'woundPenalty' }, { kind: 'woundPenalty', strongerOnly: 'yes' }])).toEqual([]);
+  });
+
+  it('keeps the Stealth and Feel No Pain effects, and drops a Feel No Pain outside 2+ to 6+', () => {
+    expect(effectsOf([{ kind: 'stealth' }, { kind: 'feelNoPain', on: 2 }, { kind: 'feelNoPain', on: 6 }])).toEqual([
+      { kind: 'stealth' },
+      { kind: 'feelNoPain', on: 2 },
+      { kind: 'feelNoPain', on: 6 },
+    ]);
+    expect(effectsOf([{ kind: 'feelNoPain', on: 7 }, { kind: 'feelNoPain', on: 1 }, { kind: 'feelNoPain', on: 4.5 }, { kind: 'feelNoPain', on: '5' }, { kind: 'feelNoPain' }])).toEqual([]);
   });
 
   it('drops a mortal wounds effect with a missing or mistyped field, and keeps out-of-range values for validation', () => {
