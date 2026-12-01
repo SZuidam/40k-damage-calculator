@@ -80,7 +80,7 @@ describe('unitSummary', () => {
   it('shows the stat line and the weapon count', () => {
     expect(unitSummary(unit())).toBe('T4 · Sv 3+ · W2 · Infantry · 2 weapons');
     expect(unitSummary(unit({ save: 2, invuln: 5, wounds: 12, keywords: ['vehicle', 'monster'], weapons: [bolt()] }))).toBe('T4 · Sv 2+ · Inv 5+ · W12 · Vehicle, Monster · 1 weapon');
-    expect(unitSummary(unit({ save: 7, keywords: [], weapons: [] }))).toBe('T4 · Sv – · W2 · no weapons');
+    expect(unitSummary(unit({ save: 7, keywords: [], weapons: [] }))).toBe('T4 · Sv 7+ · W2 · no weapons');
   });
 });
 

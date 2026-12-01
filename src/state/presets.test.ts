@@ -71,7 +71,7 @@ describe('statLine', () => {
   it('shows the stats, the invulnerable save and the keywords when there are any', () => {
     const d = { toughness: 10, save: 3, invuln: null, wounds: 12, keywords: [], stealth: false, feelNoPain: null };
     expect(statLine(d)).toBe('T10 · Sv 3+ · W12');
-    expect(statLine({ ...d, save: 7, invuln: 4, keywords: ['vehicle', 'monster'] })).toBe('T10 · Sv – · Inv 4+ · W12 · Vehicle, Monster');
+    expect(statLine({ ...d, save: 7, invuln: 4, keywords: ['vehicle', 'monster'] })).toBe('T10 · Sv 7+ · Inv 4+ · W12 · Vehicle, Monster');
     expect(statLine({ ...d, stealth: true, feelNoPain: 5, keywords: ['vehicle'] })).toBe('T10 · Sv 3+ · W12 · Stealth, FNP 5+ · Vehicle');
     expect(statLine({ ...d, feelNoPain: 6 })).toBe('T10 · Sv 3+ · W12 · FNP 6+');
   });

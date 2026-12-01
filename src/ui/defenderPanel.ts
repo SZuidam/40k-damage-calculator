@@ -57,7 +57,7 @@ export function renderDefenderPanel(
     const stealthFrom = !u.stealth && rules.stealth.length > 0 ? `, from ${sourceNames(rules.stealth)}` : '';
     stats.replaceChildren(
       chip('T', String(u.toughness), 'Toughness'),
-      chip('Sv', u.save >= 7 ? '–' : `${u.save}+`, 'Armour save'),
+      chip('Sv', `${u.save}+`, u.save >= 7 ? "Armour save 7+: can't be rolled on a D6, so it never passes" : 'Armour save'),
       ...(u.invuln === null ? [] : [chip('Inv', `${u.invuln}++`, 'Invulnerable save')]),
       chip('W', String(u.wounds), 'Wounds per model'),
       ...(fnp === null ? [] : [chip('FNP', `${fnp}+`, `Feel No Pain ${fnp}+${fnpFrom}: each wound this unit would lose is not lost on a roll of ${fnp}+`)]),

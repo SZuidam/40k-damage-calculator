@@ -3,10 +3,10 @@ import { DEFENDER_KEYWORDS, FEEL_NO_PAIN_VALUES, KEYWORD_NAMES, type CustomKeywo
 import { openAbilityValuePopover } from './abilityValuePopover';
 import { h, type Option } from './dom';
 
-/** Armour save: 2+ to 6+, or None (stored as 7). */
+/** Armour save: 2+ to 7+. A 7+ save can't be rolled on a D6, so the model never passes an armour save (an invulnerable save still can). */
 export const SAVE_OPTIONS: Option[] = [
   ...[2, 3, 4, 5, 6].map((v) => ({ value: v, label: `${v}+` })),
-  { value: 7, label: 'None' },
+  { value: 7, label: '7+' },
 ];
 
 /** Invulnerable save: None (stored as null, the option value '') or 2++ to 6++. */

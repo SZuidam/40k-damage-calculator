@@ -91,6 +91,7 @@ const DESCRIPTIONS = {
   torrent: 'Every attack hits automatically: no hit roll is made, so the weapon has no BS / WS and scores no critical hits.',
   ignoresCover: 'The target does not get the benefit of cover against these attacks, so its Stealth gives no -1 to hit.',
   ignoresHitModifiers: 'Ignores any or all modifiers to the hit roll: penalties (like Stealth or -1 to hit) are ignored, bonuses still count.',
+  psychic: 'A psychic attack: it ignores any and all modifiers to the hit roll, so penalties (like Stealth or -1 to hit) are ignored, bonuses still count.',
 };
 
 /** The attack condition each conditional ability needs. */
@@ -195,6 +196,13 @@ export const ABILITY_CHOICES: AbilityChoice[] = [
     isActive: (a) => a.ignoresHitModifiers,
     apply: (a) => ({ ...a, ignoresHitModifiers: true }),
   },
+  {
+    value: 'psychic',
+    label: 'Psychic',
+    description: DESCRIPTIONS.psychic,
+    isActive: (a) => a.psychic,
+    apply: (a) => ({ ...a, psychic: true }),
+  },
 ];
 
 /** The abilities with X of `key` set (or replaced), stored normalised: " d6 + 2 " → "D6+2". */
@@ -250,6 +258,7 @@ export function activeAbilities(a: WeaponAbilities): ActiveAbility[] {
   if (a.torrent) out.push({ key: 'torrent', label: 'Torrent', description: DESCRIPTIONS.torrent });
   if (a.ignoresCover) out.push({ key: 'ignoresCover', label: 'Ignores Cover', description: DESCRIPTIONS.ignoresCover });
   if (a.ignoresHitModifiers) out.push({ key: 'ignoresHitModifiers', label: 'Ignores hit modifiers', description: DESCRIPTIONS.ignoresHitModifiers });
+  if (a.psychic) out.push({ key: 'psychic', label: 'Psychic', description: DESCRIPTIONS.psychic });
   return out;
 }
 
@@ -314,6 +323,7 @@ export function sameAbilities(a: WeaponAbilities, b: WeaponAbilities): boolean {
     a.torrent === b.torrent &&
     a.ignoresCover === b.ignoresCover &&
     a.ignoresHitModifiers === b.ignoresHitModifiers &&
+    a.psychic === b.psychic &&
     sameValue('sustainedHits') &&
     sameValue('blast') &&
     sameValue('cleave') &&

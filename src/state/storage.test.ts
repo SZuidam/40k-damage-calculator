@@ -314,6 +314,8 @@ describe('weapon abilities on load', () => {
     expect(loadAbilities({ lance: 'yes', twinLinked: 1, lethalHits: true })).toEqual({ ...noAbilities(), lethalHits: true });
     expect(loadAbilities({ lance: true, twinLinked: true })).toEqual({ ...noAbilities(), lance: true, twinLinked: true });
     expect(loadAbilities({ ignoresCover: true, ignoresHitModifiers: 'yes' })).toEqual({ ...noAbilities(), ignoresCover: true });
+    expect(loadAbilities({ psychic: true })).toEqual({ ...noAbilities(), psychic: true });
+    expect(loadAbilities({ psychic: 'true' })).toEqual(noAbilities());
   });
 
   it('round trips every ability', () => {
@@ -333,6 +335,7 @@ describe('weapon abilities on load', () => {
       torrent: true,
       ignoresCover: true,
       ignoresHitModifiers: true,
+      psychic: true,
       notVsMonsterVehicle: ['sustainedHits', 'devastatingWounds'],
     };
     saveState(state, storage);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { breakdown } from './breakdown';
 import { exactResult, mortalKernel, weaponKernel } from './exact';
 import { mulberry32 } from './rng';
-import { createAttackContext, feelNoPainFails, hitChance, hitModifier, ignoredHitPenalty, rollFeelNoPain, stealthIgnoredBy, stealthPenalty, thin } from './rules';
+import { createAttackContext, feelNoPainFails, hitChance, hitModifier, hitModifiersIgnoredBy, ignoredHitPenalty, rollFeelNoPain, stealthIgnoredBy, stealthPenalty, thin } from './rules';
 import { simulate } from './simulate';
 import { defender, mortal, weapon } from './testFixtures';
 
@@ -88,6 +88,62 @@ describe('Ignores Cover and Ignores hit modifiers', () => {
     expect(b.stealthIgnoredBy).toBe('ignoresHitModifiers');
     expect(b.ignoredHitPenalty).toBe(2);
     expect(b.hitModifier).toBe(0);
+  });
+});
+
+describe('Psychic', () => {
+  const stealthy = defender(10, 4, 3, 2, null, [], { stealth: true });
+  const plain = defender(10, 4, 3, 2);
+  const psychic = (hit = 0, abilities = {}) => weapon('Smite', 10, '2', 3, 4, 0, '1', { psychic: true, ...abilities }, {}, { hit });
+
+  it('ignores Stealth and a net penalty from abilities, and keeps a bonus', () => {
+    expect(hitModifiersIgnoredBy(psychic())).toBe('psychic');
+    expect(hitModifiersIgnoredBy(weapon('Gun', 1, '1', 3, 4, 0, '1'))).toBeNull();
+    expect(stealthPenalty(psychic(), stealthy)).toBe(0);
+    expect(stealthIgnoredBy(psychic(), stealthy)).toBe('psychic');
+    expect(stealthIgnoredBy(psychic(), plain)).toBeNull();
+    expect(hitModifier(psychic(), stealthy)).toBe(0);
+    expect(hitModifier(psychic(-1), plain)).toBe(0);
+    expect(hitModifier(psychic(-2), stealthy)).toBe(0);
+    expect(hitModifier(psychic(1), stealthy)).toBe(1);
+    expect(ignoredHitPenalty(psychic(-1), stealthy)).toBe(2);
+    expect(ignoredHitPenalty(psychic(1), stealthy)).toBe(1);
+    expect(ignoredHitPenalty(psychic(), plain)).toBe(0);
+    expect(hitChance(createAttackContext(psychic(-1), stealthy))).toBeCloseTo(4 / 6, 12);
+  });
+
+  it('a melee psychic weapon ignores a -1 to hit; Stealth does not concern it', () => {
+    const sword = { ...psychic(-1), type: 'melee' as const };
+    expect(stealthIgnoredBy(sword, stealthy)).toBeNull();
+    expect(hitModifier(sword, stealthy)).toBe(0);
+    expect(ignoredHitPenalty(sword, stealthy)).toBe(1);
+  });
+
+  it('is named before Ignores hit modifiers, and Ignores Cover before both for Stealth', () => {
+    expect(hitModifiersIgnoredBy(psychic(0, { ignoresHitModifiers: true }))).toBe('psychic');
+    expect(stealthIgnoredBy(psychic(0, { ignoresHitModifiers: true }), stealthy)).toBe('psychic');
+    expect(ignoredHitPenalty(psychic(-1, { ignoresHitModifiers: true }), stealthy)).toBe(2);
+    expect(stealthIgnoredBy(psychic(0, { ignoresCover: true }), stealthy)).toBe('ignoresCover');
+    // Ignores Cover cancels Stealth, so Psychic only ignores the -1 from abilities.
+    expect(ignoredHitPenalty(psychic(-1, { ignoresCover: true }), stealthy)).toBe(1);
+  });
+
+  it('matches between the simulation and the exact engine and shows in the breakdown', () => {
+    const w = psychic(-1);
+    const exact = exactResult([w], stealthy);
+    const sim = simulate([w], stealthy, 50_000, mulberry32(11));
+    expect(Math.abs(sim.total.modelsDestroyed - exact.expectedModelsDestroyed)).toBeLessThan(0.03 * exact.expectedModelsDestroyed);
+    expect(exact.expectedModelsDestroyed).toBeCloseTo(exactResult([psychic()], plain).expectedModelsDestroyed, 12);
+    const [b] = breakdown([w], stealthy).weapons;
+    expect(b.stealth).toBe(false);
+    expect(b.stealthIgnoredBy).toBe('psychic');
+    expect(b.hitModifiersIgnoredBy).toBe('psychic');
+    expect(b.ignoredHitPenalty).toBe(2);
+    expect(b.hitModifier).toBe(0);
+    // Torrent makes no hit roll, so there is nothing to ignore.
+    const [t] = breakdown([psychic(-1, { torrent: true })], stealthy).weapons;
+    expect(t.hitModifiersIgnoredBy).toBeNull();
+    expect(t.ignoredHitPenalty).toBe(0);
   });
 });
 

@@ -156,6 +156,20 @@ describe('core abilities', () => {
     expect(ignoring.notes[2]).toBe('Ignores hit modifiers: the -1 to hit from abilities is ignored; bonuses to the hit roll still count.');
   });
 
+  it('explains Psychic on the hit roll', () => {
+    const target = defender(10, 4, 3, 2, null, [], { stealth: true });
+    const hitsOf = (w: typeof boltRifles, d = target) => weaponCalc(breakdown([w], d).weapons[0], 0, d).lines.find((l) => l.step === 'Hits')!;
+    const smite = { ...boltRifles, abilities: { ...boltRifles.abilities, psychic: true }, modifiers: { ...boltRifles.modifiers, hit: -1 } };
+    const psychic = hitsOf(smite);
+    expect(psychic.formula).toBe('10 × 4/6');
+    expect(psychic.notes[1]).toBe('Stealth: the target has the benefit of cover, but this is a Psychic weapon, which ignores hit modifiers, so its -1 to hit is ignored.');
+    expect(psychic.notes[2]).toBe('Psychic: the -1 to hit from abilities is ignored; bonuses to the hit roll still count.');
+    // Without Stealth only the note on the -1 from abilities.
+    const plain = hitsOf(smite, defender(10, 4, 3, 2));
+    expect(plain.notes.filter((n) => n.startsWith('Stealth'))).toEqual([]);
+    expect(plain.notes).toContain('Psychic: the -1 to hit from abilities is ignored; bonuses to the hit roll still count.');
+  });
+
   it('names the core abilities in the defender line', () => {
     const text = calculationText(breakdown([boltRifles], gravis), { ...gravis, stealth: true, feelNoPain: 5 });
     expect(text.split('\n')[0]).toBe('Against 5 models · T 4 · Sv 3+ · 3 W each · Feel No Pain 5+ · Stealth');
