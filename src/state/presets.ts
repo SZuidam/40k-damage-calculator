@@ -66,7 +66,7 @@ export function coreAbilitiesText(d: Pick<UnitStats, 'stealth' | 'feelNoPain'>):
  * " · Vehicle, Monster" when it has keywords, followed by the names in `custom` (the unit's own keywords).
  */
 export function statLine(d: UnitStats, custom: readonly string[] = []): string {
-  const save = d.save >= 7 ? 'Sv –' : `Sv ${d.save}+`;
+  const save = `Sv ${d.save}+`;
   const invuln = d.invuln === null ? '' : ` · Inv ${d.invuln}+`;
   const core = coreAbilitiesText(d);
   const names = [...d.keywords.map((k) => KEYWORD_NAMES[k]), ...custom];

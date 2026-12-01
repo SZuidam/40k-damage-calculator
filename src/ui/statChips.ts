@@ -1,5 +1,5 @@
 import { formatDiceSum, tryParseDice, type DiceExpr } from '../engine/dice';
-import { bonusAttacks, bonusDamage, hitModifier, ignoredHitPenalty, stealthIgnoredBy, stealthPenalty, woundModifier } from '../engine/rules';
+import { bonusAttacks, bonusDamage, hitModifier, hitModifiersIgnoredBy, ignoredHitPenalty, stealthIgnoredBy, stealthPenalty, woundModifier } from '../engine/rules';
 import { activeAbilities, normaliseDice } from '../state/abilities';
 import { pickStats, skillValue } from '../state/presets';
 import { apAmount, applyAbilities, applyDefensiveAbilities, effectSummary, statAmount, woundPenalties, type SourcedAbility } from '../state/unitAbilities';
@@ -103,15 +103,18 @@ export function statChips(
   // "BS 3+ (+1)" while a hit modifier applies (abilities and the defender's Stealth against a
   // ranged weapon, capped at -1 / +1, as in the engine).
   const toHit = hitModifier(resolved, defender);
-  // Ignores Cover / Ignores hit modifiers: say what they cancel (the weapon's ability chip shows the ability itself).
+  // Ignores Cover / Psychic / Ignores hit modifiers: say what they cancel (the weapon's ability chip shows the ability itself).
   const ignored = ignoredHitPenalty(resolved, defender);
   const ignoredBy = stealthIgnoredBy(resolved, defender);
+  const modifiersIgnoredBy = hitModifiersIgnoredBy(resolved);
+  const stealthIgnored = ignoredBy !== null && ignoredBy === modifiersIgnoredBy;
   // The part of the ignored penalty that comes from abilities (Stealth is named on its own).
-  const fromAbilities = ignored - (ignoredBy === 'ignoresHitModifiers' ? 1 : 0);
-  const ignoredParts = [ignoredBy === 'ignoresHitModifiers' ? 'the defender’s Stealth (-1 to hit)' : '', fromAbilities > 0 ? `-${fromAbilities} to hit from abilities` : ''].filter(Boolean);
+  const fromAbilities = ignored - (stealthIgnored ? 1 : 0);
+  const ignoredParts = [stealthIgnored ? 'the defender’s Stealth (-1 to hit)' : '', fromAbilities > 0 ? `-${fromAbilities} to hit from abilities` : ''].filter(Boolean);
+  const ignoring = modifiersIgnoredBy === 'psychic' ? 'This Psychic weapon ignores hit modifiers' : 'This weapon ignores hit modifiers';
   const ignoredNote = [
     ignoredBy === 'ignoresCover' ? ' The defender’s Stealth gives no -1 to hit: this weapon Ignores Cover.' : '',
-    ignoredParts.length > 0 ? ` This weapon ignores hit modifiers, so ${ignoredParts.join(' and ')} ${ignoredParts.length > 1 ? 'are' : 'is'} ignored.` : '',
+    ignoredParts.length > 0 ? ` ${ignoring}, so ${ignoredParts.join(' and ')} ${ignoredParts.length > 1 ? 'are' : 'is'} ignored.` : '',
   ].join('');
   if (resolved.abilities.torrent) {
     skillChip.replaceChildren(h('span', { class: 'chip-label' }, melee ? 'WS' : 'BS'), ' ', weapon.abilities.torrent ? 'N/A' : h('span', { class: 'chip-bonus' }, 'N/A'));

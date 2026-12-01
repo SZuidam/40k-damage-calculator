@@ -334,6 +334,7 @@ function toAbilities(value: unknown): WeaponAbilities {
     torrent: value.torrent === true,
     ignoresCover: value.ignoresCover === true,
     ignoresHitModifiers: value.ignoresHitModifiers === true,
+    psychic: value.psychic === true,
     notVsMonsterVehicle: toRestrictions(value.notVsMonsterVehicle, { sustainedHits, devastatingWounds }),
   };
 }

@@ -90,21 +90,24 @@ function hitNote(b: WeaponBreakdown): string {
 }
 
 /**
- * The note on Stealth, when it gives this weapon -1 to hit, or when Ignores Cover / Ignores hit
- * modifiers cancels it.
+ * The note on Stealth, when it gives this weapon -1 to hit, or when Ignores Cover / Psychic /
+ * Ignores hit modifiers cancels it.
  */
 function stealthNote(b: WeaponBreakdown): string | null {
   if (b.stealthIgnoredBy === 'ignoresCover') return 'Stealth: the target has the benefit of cover, but this weapon Ignores Cover, so there is no -1 to hit.';
+  if (b.stealthIgnoredBy === 'psychic') return 'Stealth: the target has the benefit of cover, but this is a Psychic weapon, which ignores hit modifiers, so its -1 to hit is ignored.';
   if (b.stealthIgnoredBy === 'ignoresHitModifiers') return 'Stealth: the target has the benefit of cover, but this weapon ignores hit modifiers, so its -1 to hit is ignored.';
   if (!b.stealth) return null;
   return 'Stealth: the target always has the benefit of cover, so ranged attacks get -1 to hit (hit roll modifiers add up to at most +1 / -1).';
 }
 
-/** The note on Ignores hit modifiers, when it ignores a -1 to hit from abilities (Stealth has its own note). */
+/** The note on Psychic / Ignores hit modifiers, when it ignores a -1 to hit from abilities (Stealth has its own note). */
 function ignoredHitNote(b: WeaponBreakdown): string | null {
-  const fromAbilities = b.ignoredHitPenalty - (b.stealthIgnoredBy === 'ignoresHitModifiers' ? 1 : 0);
+  if (b.hitModifiersIgnoredBy === null) return null;
+  const fromAbilities = b.ignoredHitPenalty - (b.stealthIgnoredBy === b.hitModifiersIgnoredBy ? 1 : 0);
   if (fromAbilities <= 0) return null;
-  return `Ignores hit modifiers: the -${fromAbilities} to hit from abilities is ignored; bonuses to the hit roll still count.`;
+  const name = b.hitModifiersIgnoredBy === 'psychic' ? 'Psychic' : 'Ignores hit modifiers';
+  return `${name}: the -${fromAbilities} to hit from abilities is ignored; bonuses to the hit roll still count.`;
 }
 
 /**
@@ -134,7 +137,7 @@ function weaponStatLine(b: WeaponBreakdown): string {
 }
 
 export function defenderLine(defender: DefenderProfile): string {
-  const parts = [`${defender.models} model${defender.models === 1 ? '' : 's'}`, `T ${defender.toughness}`, defender.save > 6 ? 'no armour save' : `Sv ${defender.save}+`];
+  const parts = [`${defender.models} model${defender.models === 1 ? '' : 's'}`, `T ${defender.toughness}`, `Sv ${defender.save}+`];
   if (defender.invuln !== null) parts.push(`${defender.invuln}++ invulnerable`);
   parts.push(`${defender.wounds} W each`);
   if (defender.feelNoPain !== null) parts.push(`Feel No Pain ${defender.feelNoPain}+`);
@@ -192,7 +195,7 @@ export function weaponCalc(b: WeaponBreakdown, index: number, defender: Defender
   });
 
   // Unsaved
-  const armour = defender.save > 6 ? 'no armour save' : `Sv ${defender.save}+ with AP ${w.ap} is ${b.armourOn > 6 ? `${b.armourOn}+, which can't pass` : `${b.armourOn}+`}`;
+  const armour = defender.save > 6 ? `Sv ${defender.save}+, which can't be rolled on a D6` : `Sv ${defender.save}+ with AP ${w.ap} is ${b.armourOn > 6 ? `${b.armourOn}+, which can't pass` : `${b.armourOn}+`}`;
   const saveWhy =
     b.save === null
       ? `No save can pass (${armour}${defender.invuln === null ? '' : `, ${defender.invuln}++ invulnerable can't pass either`}), so every wound goes through.`

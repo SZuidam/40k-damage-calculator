@@ -49,6 +49,7 @@ describe('ability choices', () => {
       'Torrent',
       'Ignores Cover',
       'Ignores hit modifiers',
+      'Psychic',
     ]);
     expect(ABILITY_CHOICES.filter(isAntiChoice).map((c) => c.keyword)).toEqual(['vehicle', 'monster', 'psyker', 'infantry', 'fly']);
     expect(ABILITY_CHOICES.filter(isAntiChoice).every((c) => !isValueChoice(c))).toBe(true);
@@ -98,7 +99,7 @@ describe('activeAbilities', () => {
   });
 
   it('marks the abilities with an X as editable', () => {
-    const all = { lethalHits: true, sustainedHits: '1', devastatingWounds: true, blast: 'D3', cleave: '1', anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, ignoresCover: false, ignoresHitModifiers: false, notVsMonsterVehicle: [] };
+    const all = { lethalHits: true, sustainedHits: '1', devastatingWounds: true, blast: 'D3', cleave: '1', anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, ignoresCover: false, ignoresHitModifiers: false, psychic: false, notVsMonsterVehicle: [] };
     expect(activeAbilities(all).map((a) => a.valueKey)).toEqual([undefined, 'sustainedHits', undefined, 'blast', 'cleave']);
     expect(activeAbilities(all).find((a) => a.key === 'blast')?.description).toBe('Adds D3 attacks per model for every 5 models in the target unit.');
     expect(activeAbilities(all).find((a) => a.key === 'cleave')?.description).toMatch(/^Adds 1 attack per model/);
@@ -118,6 +119,22 @@ describe('Ignores Cover and Ignores hit modifiers', () => {
     expect(sameAbilities(both, { ...both, ignoresCover: false })).toBe(false);
     expect(sameAbilities(both, { ...both, ignoresHitModifiers: false })).toBe(false);
     expect(sameAbilities(both, { ...both })).toBe(true);
+  });
+});
+
+describe('Psychic', () => {
+  it('is added straight away, listed after Ignores hit modifiers, compared and removed', () => {
+    const psychic = ABILITY_CHOICES.find((c) => c.value === 'psychic')!;
+    expect(isValueChoice(psychic) || isAntiChoice(psychic)).toBe(false);
+    const a = (psychic as FlagAbilityChoice).apply({ ...noAbilities(), ignoresHitModifiers: true });
+    expect(a).toEqual({ ...noAbilities(), ignoresHitModifiers: true, psychic: true });
+    expect(psychic.isActive(a)).toBe(true);
+    expect(psychic.isActive(noAbilities())).toBe(false);
+    expect(abilitiesSummary(a)).toBe('Ignores hit modifiers, Psychic');
+    expect(activeAbilities(a).at(-1)).toEqual({ key: 'psychic', label: 'Psychic', description: expect.stringMatching(/ignores any and all modifiers to the hit roll/) });
+    expect(withoutAbility(a, 'psychic')).toEqual({ ...noAbilities(), ignoresHitModifiers: true });
+    expect(sameAbilities(a, { ...a, psychic: false })).toBe(false);
+    expect(sameAbilities(a, { ...a })).toBe(true);
   });
 });
 

@@ -94,6 +94,12 @@ export interface WeaponAbilities {
    */
   ignoresHitModifiers: boolean;
   /**
+   * Psychic: a psychic attack ignores any and all modifiers to the hit roll. Like Ignores hit
+   * modifiers it ignores the penalties (the target's Stealth, a net -1 from abilities) and keeps
+   * the bonuses.
+   */
+  psychic: boolean;
+  /**
    * The abilities of this weapon that only work against non-MONSTER / non-VEHICLE targets
    * ("Sustained Hits 1 (non-Monster/Vehicle)"): against a target with either keyword they don't
    * apply. In RESTRICTABLE_ABILITIES order without duplicates; [] for none. Only the abilities
@@ -110,7 +116,7 @@ export type RestrictableAbility = (typeof RESTRICTABLE_ABILITIES)[number];
 export const MONSTER_VEHICLE: readonly DefenderKeyword[] = ['monster', 'vehicle'];
 
 export function noAbilities(): WeaponAbilities {
-  return { lethalHits: false, sustainedHits: null, devastatingWounds: false, blast: null, cleave: null, anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, ignoresCover: false, ignoresHitModifiers: false, notVsMonsterVehicle: [] };
+  return { lethalHits: false, sustainedHits: null, devastatingWounds: false, blast: null, cleave: null, anti: {}, rapidFire: null, melta: null, lance: false, twinLinked: false, torrent: false, ignoresCover: false, ignoresHitModifiers: false, psychic: false, notVsMonsterVehicle: [] };
 }
 
 /**
@@ -296,7 +302,7 @@ export interface MortalWoundSource {
 export interface DefenderProfile {
   models: number;
   toughness: number;
-  /** Armour save (2–6), 7 means no armour save. */
+  /** Armour save (2–7); 7+ can't be rolled on a D6, so the armour save never passes. */
   save: number;
   /** Invulnerable save (2–6) or null for none. */
   invuln: number | null;

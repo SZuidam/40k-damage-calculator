@@ -341,6 +341,7 @@ export function grantAbilities(base: WeaponAbilities, granted: WeaponAbilities):
   out.torrent ||= granted.torrent;
   out.ignoresCover ||= granted.ignoresCover;
   out.ignoresHitModifiers ||= granted.ignoresHitModifiers;
+  out.psychic ||= granted.psychic;
   for (const key of ['sustainedHits', 'blast', 'cleave', 'rapidFire', 'melta'] as const) {
     if (out[key] === null && granted[key] !== null && tryParseDice(granted[key])) out[key] = normaliseDice(granted[key]);
   }

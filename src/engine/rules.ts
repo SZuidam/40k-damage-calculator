@@ -124,40 +124,56 @@ export function stealthPenalty(weapon: HitWeapon, defender?: Pick<DefenderProfil
 }
 
 /** What a weapon's hit modifier depends on: its type, its modifiers and the abilities that ignore them. */
-type HitWeapon = { type?: WeaponType; abilities?: Pick<WeaponAbilities, 'ignoresCover' | 'ignoresHitModifiers'> };
+type HitWeapon = { type?: WeaponType; abilities?: Pick<WeaponAbilities, 'ignoresCover' | 'ignoresHitModifiers' | 'psychic'> };
+
+/** The weapon abilities that ignore the hit roll's penalties and keep its bonuses. */
+export type HitModifiersIgnoredBy = 'psychic' | 'ignoresHitModifiers';
+
+/** What cancels the defender's Stealth for a weapon: Ignores Cover, or an ability that ignores hit modifiers. */
+export type StealthIgnoredBy = 'ignoresCover' | HitModifiersIgnoredBy;
+
+/**
+ * Which ability makes `weapon` ignore the hit roll's penalties (keeping its bonuses): Psychic
+ * (named first when it has both) or Ignores hit modifiers; null for neither.
+ */
+export function hitModifiersIgnoredBy(weapon: HitWeapon): HitModifiersIgnoredBy | null {
+  if (weapon.abilities?.psychic) return 'psychic';
+  if (weapon.abilities?.ignoresHitModifiers) return 'ignoresHitModifiers';
+  return null;
+}
 
 const wouldStealth = (weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>) => defender?.stealth === true && (weapon.type ?? 'ranged') === 'ranged';
 
 /**
  * Why the defender's Stealth gives `weapon` no -1 to hit although it would (a ranged weapon
- * against Stealth): Ignores Cover (named first when it has both) or Ignores hit modifiers; null
- * when Stealth applies or doesn't concern it.
+ * against Stealth): Ignores Cover (named first), Psychic or Ignores hit modifiers; null when
+ * Stealth applies or doesn't concern it.
  */
-export function stealthIgnoredBy(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): 'ignoresCover' | 'ignoresHitModifiers' | null {
+export function stealthIgnoredBy(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): StealthIgnoredBy | null {
   if (!wouldStealth(weapon, defender)) return null;
   if (weapon.abilities?.ignoresCover) return 'ignoresCover';
-  if (weapon.abilities?.ignoresHitModifiers) return 'ignoresHitModifiers';
-  return null;
+  return hitModifiersIgnoredBy(weapon);
 }
 
 /**
  * The hit roll modifier from abilities and the defender's Stealth (ranged only, not with Ignores
- * Cover), capped at -1 / +1. With Ignores hit modifiers the penalties are ignored and the bonuses
- * kept: Stealth drops out and a net negative from abilities becomes 0. (Abilities are summed
+ * Cover), capped at -1 / +1. With Psychic or Ignores hit modifiers the penalties are ignored and
+ * the bonuses kept: Stealth drops out and a net negative from abilities becomes 0. (Abilities are summed
  * before this, so a +1 and a -1 from abilities cancel out first.)
  */
 export function hitModifier(weapon: Pick<WeaponProfile, 'modifiers'> & HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): number {
   const total = weapon.modifiers.hit - stealthPenalty(weapon, defender);
-  return capModifier(weapon.abilities?.ignoresHitModifiers ? Math.max(0, total) : total);
+  return capModifier(hitModifiersIgnoredBy(weapon) !== null ? Math.max(0, total) : total);
 }
 
 /**
- * How much Ignores hit modifiers takes off the hit roll's penalties for `weapon`: the Stealth -1
- * it ignores plus a net negative from abilities (before the cap); 0 without the ability.
+ * How much Psychic / Ignores hit modifiers takes off the hit roll's penalties for `weapon`: the
+ * Stealth -1 it ignores plus a net negative from abilities (before the cap); 0 without either.
  */
 export function ignoredHitPenalty(weapon: Pick<WeaponProfile, 'modifiers'> & HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): number {
-  if (!weapon.abilities?.ignoresHitModifiers) return 0;
-  return (stealthIgnoredBy(weapon, defender) === 'ignoresHitModifiers' ? 1 : 0) + Math.max(0, -weapon.modifiers.hit);
+  const by = hitModifiersIgnoredBy(weapon);
+  if (by === null) return 0;
+  return (stealthIgnoredBy(weapon, defender) === by ? 1 : 0) + Math.max(0, -weapon.modifiers.hit);
 }
 
 /** Feel No Pain X+ of the defender when it is usable (a whole number 2–6), else null. */

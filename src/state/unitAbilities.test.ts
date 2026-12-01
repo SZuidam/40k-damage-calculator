@@ -200,6 +200,8 @@ describe('applyAbilities', () => {
     expect(grantAbilities(noAbilities(), { ...noAbilities(), torrent: true }).torrent).toBe(true);
     expect(grantAbilities(noAbilities(), { ...noAbilities(), ignoresCover: true, ignoresHitModifiers: true })).toEqual({ ...noAbilities(), ignoresCover: true, ignoresHitModifiers: true });
     expect(grantAbilities({ ...noAbilities(), ignoresCover: true }, noAbilities()).ignoresCover).toBe(true);
+    expect(grantAbilities(noAbilities(), { ...noAbilities(), psychic: true })).toEqual({ ...noAbilities(), psychic: true });
+    expect(grantAbilities({ ...noAbilities(), psychic: true }, noAbilities()).psychic).toBe(true);
   });
 
   it('ignores out-of-range values (validation flags them)', () => {

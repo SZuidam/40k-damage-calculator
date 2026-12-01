@@ -59,8 +59,8 @@ describe('saveTarget', () => {
   it('fails automatically when the armour target goes above 6', () => expect(saveTarget(4, -3, null)).toBe(IMPOSSIBLE));
   it('uses the invulnerable save when it is better', () => expect(saveTarget(2, -4, 4)).toBe(4));
   it('keeps the armour save when it is better than the invulnerable', () => expect(saveTarget(2, -1, 4)).toBe(3));
-  it('fails automatically without any save', () => expect(saveTarget(7, 0, null)).toBe(IMPOSSIBLE));
-  it('still allows an invulnerable save without an armour save', () => expect(saveTarget(7, -2, 5)).toBe(5));
+  it('never passes a 7+ armour save, even at AP 0', () => expect(saveTarget(7, 0, null)).toBe(IMPOSSIBLE));
+  it('still allows an invulnerable save with a 7+ armour save', () => expect(saveTarget(7, -2, 5)).toBe(5));
 });
 
 describe('rollSucceeds', () => {
