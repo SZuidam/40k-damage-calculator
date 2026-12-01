@@ -17,7 +17,11 @@ export function abilityNoun(scope: AbilityScope): string {
 }
 
 export interface AbilityModalOptions {
-  /** 'unit' asks whom the ability helps (the unit or the unit it leads); army and detachment rules always help the unit. */
+  /**
+   * 'unit' asks whom the ability helps (the unit or the unit it leads); army and detachment rules
+   * always help the unit. Only army and detachment rules ask which units and which built-in
+   * conditions (half range, charged) they need: a unit's ability is its own.
+   */
   scope: AbilityScope;
   /** Names the ability may not have (the other abilities of the same unit, army or detachment). */
   takenNames: readonly string[];
@@ -77,13 +81,17 @@ function segmented<T extends string>(name: string, legend: string, choices: { va
 /**
  * Create (no `initial`) or edit a unit ability, army rule or detachment rule in a modal: its name, an optional
  * description (with markup and a live preview), whom it helps (units only), when it applies
- * (unit keywords, switched on by hand, built-in conditions, weapon type, target keyword) and its
- * effects. Resolves the saved ability, or null when cancelled. A keyword the condition uses that
- * no longer exists shows as "Unknown keyword" (flagged by validation) so it can be removed.
+ * (weapon type and target keyword; for army and detachment rules also unit keywords and built-in
+ * conditions) and its effects. Every ability is also a toggle on the main page. Resolves the
+ * saved ability, or null when cancelled. A keyword the condition uses that no longer exists
+ * shows as "Unknown keyword" (flagged by validation) so it can be removed.
  */
 export function openAbilityModal(initial: UnitAbility | undefined, options: AbilityModalOptions): Promise<UnitAbility | null> {
   const draft = initial ? copyAbility(initial) : newAbility();
-  if (options.scope !== 'unit') draft.appliesTo = 'unit';
+  const isRule = options.scope !== 'unit';
+  if (isRule) draft.appliesTo = 'unit';
+  // A unit's ability has no unit keyword or built-in condition filters (see toUnit).
+  else draft.when = { ...draft.when, conditions: [], unitKeywords: [] };
   modalCounter += 1;
   const id = (name: string) => `ability-modal-${modalCounter}-${name}`;
   let nameInput: HTMLInputElement | undefined;
@@ -126,13 +134,12 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
         });
         return h('label', { class: 'toggle-pill', title }, box, h('span', {}, label));
       };
-      const toggle = togglePill(id('toggle'), 'Switched on by hand', 'The ability’s name becomes a toggle on the main page, and it only applies while that is on.', draft.when.toggle, (on) => (draft.when.toggle = on));
       const builtins = BUILTIN_CONDITIONS.map(({ key, toggle: label }) =>
         togglePill(id(`condition-${key}`), label, `Only while “${label}” is on on the main page.`, draft.when.conditions.includes(key), (on) => {
           draft.when.conditions = sortConditions(on ? [...draft.when.conditions, key] : draft.when.conditions.filter((k) => k !== key));
         }),
       );
-      const needs = h('fieldset', { class: 'toggle-group ability-needs' }, h('legend', {}, 'Needs (all must be on)'), h('div', { class: 'toggle-pills' }, toggle, ...builtins));
+      const needs = isRule ? h('fieldset', { class: 'toggle-group ability-needs' }, h('legend', {}, 'Needs (all must be on)'), h('div', { class: 'toggle-pills' }, ...builtins)) : null;
 
       // "Unit has keyword": any of the ticked keywords; none ticked is every unit.
       const unitChoices: KeywordRef[] = [...DEFENDER_KEYWORDS, ...keywordIds, ...draft.when.unitKeywords.filter((ref) => !isKnown(ref))];
@@ -143,17 +150,19 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
         if (!isKnown(ref)) pill.classList.add('toggle-pill--unknown');
         return pill;
       });
-      const unitKeywords = h(
-        'fieldset',
-        { class: 'toggle-group ability-unit-keywords' },
-        h('legend', {}, 'Units (with any of these keywords)'),
-        h('div', { class: 'toggle-pills' }, ...unitPills),
-        h(
-          'p',
-          { class: 'modal-hint' },
-          `None ticked: every unit. An attached leader’s keywords count for its unit.${keywords.length === 0 ? ' Add keywords of your own, like Gravis, in the Keywords tab.' : ''}`,
-        ),
-      );
+      const unitKeywords = isRule
+        ? h(
+            'fieldset',
+            { class: 'toggle-group ability-unit-keywords' },
+            h('legend', {}, 'Units (with any of these keywords)'),
+            h('div', { class: 'toggle-pills' }, ...unitPills),
+            h(
+              'p',
+              { class: 'modal-hint' },
+              `None ticked: every unit. An attached leader’s keywords count for its unit.${keywords.length === 0 ? ' Add keywords of your own, like Gravis, in the Keywords tab.' : ''}`,
+            ),
+          )
+        : null;
 
       const weaponType = segmented<WeaponType | 'any'>(
         id('weapon-type'),
@@ -323,7 +332,7 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
         defenseNote.hidden = !hasDefensiveEffect(draft);
         defenseNote.textContent = draft.appliesTo === 'ledUnit'
           ? 'Defensive effects only work for this unit itself: the defender on the main page has no leader, so they don’t apply to the unit it leads.'
-          : `Defensive effects work on attacks against this unit while it is the defender${isDefensiveOnly(draft) ? '' : ' (and do nothing while it attacks)'}. Weapons then means the attacking weapon, Target the attacking unit, and Units this unit.`;
+          : `Defensive effects work on attacks against this unit while it is the defender${isDefensiveOnly(draft) ? '' : ' (and do nothing while it attacks)'}. Weapons then means the attacking weapon${isRule ? ', Target the attacking unit, and Units this unit' : ' and Target the attacking unit'}.`;
         const result = validateAbility(draft, options.takenNames, keywordIds);
         const nameError = nameTouched ? result.name : undefined;
         setFieldError(name, nameError);
@@ -334,7 +343,7 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
           .map(([, message]) => message)
           .join(' · ');
         const when = conditionSummary(draft.when, names);
-        summary.textContent = when === '' ? 'Applies to every attack.' : `Applies when: ${when}.`;
+        summary.textContent = when === '' ? 'Applies to every attack while its toggle on the main page is on.' : `Applies while its toggle on the main page is on, when: ${when}.`;
         save.disabled = hasErrors(result);
         return result;
       };
@@ -382,7 +391,6 @@ export function openAbilityModal(initial: UnitAbility | undefined, options: Abil
           h('div', { class: 'panel-actions-group' }, addEffect),
         ),
         errors,
-        h('p', { class: 'modal-hint' }, 'Switch on by hand what the page can’t know, like “the Oath target” or “after an Ingress move”: the ability then gets its own toggle on the main page. Hit and wound modifiers add up to at most +1 / -1.'),
         h('div', { class: 'modal-actions' }, cancel, save),
       );
       form.addEventListener('submit', (event) => {

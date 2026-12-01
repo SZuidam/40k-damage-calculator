@@ -948,36 +948,12 @@ select[aria-invalid='true'] {
   gap: 6px;
 }
 
-.attack-ability {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-1);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: help;
-}
-
-.attack-ability.is-active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-  color: var(--text-primary);
-}
-
-.attack-ability.is-waiting {
-  color: var(--text-muted);
-  border-style: dashed;
-}
-
 .attack-ability-reason {
   font-size: 0.72rem;
   font-weight: 500;
 }
 
-/* An ability switched on by hand: a toggle pill with its name, like the conditions. */
+/* An ability: a toggle pill with its name, like the conditions. */
 .attack-ability-toggle .toggle-pill > span {
   gap: 6px;
 }

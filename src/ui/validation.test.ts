@@ -149,7 +149,7 @@ describe('validateAbility', () => {
     name: 'Shock Assault',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }],
     ...overrides,
   });
@@ -231,7 +231,7 @@ describe('validateArmy', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects,
   });
   const army = (overrides: Partial<Army> = {}): Army => ({
@@ -280,7 +280,7 @@ describe('keywords', () => {
     name: 'Gravis strike',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
+    when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
     effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
   });
 

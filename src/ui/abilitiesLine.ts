@@ -21,8 +21,7 @@ export interface DefenseStatus {
 }
 
 /**
- * The status of `sourced` for the attack: active when it is switched on (if it is switched on by
- * hand), every built-in condition it needs is on, the target has the keyword it needs and at
+ * The status of `sourced` for the attack: active when its toggle is on, every built-in condition it needs is on, the target has the keyword it needs and at
  * least one ticked weapon is of its weapon type. An ability that only inflicts mortal wounds
  * doesn't need a weapon: it is rolled for the unit. With `defense` it is one of the defender's
  * abilities: its "target" is the attacking unit, and an ability whose defensive effects all need
@@ -71,7 +70,7 @@ export function originText(sourced: Pick<SourcedAbility, 'origin' | 'from'>): st
 }
 
 export interface AbilitiesLineOptions {
-  /** The ids of the abilities switched on by hand, mutated in place. */
+  /** The ids of the abilities switched on, mutated in place. */
   toggles: string[];
   /** An ability was switched on or off. */
   onToggle: () => void;
@@ -90,11 +89,10 @@ export interface AbilitiesLine {
 }
 
 /**
- * The "Abilities" line under the attack conditions: one chip per unit, leader, army and
- * detachment ability of the attack. A chip is outlined while the ability applies and muted with what it still
- * needs ("Needs: Charged") while it doesn't. An ability that is switched on by hand is a toggle
- * pill with its name instead, like the conditions; switched on, it is filled while it applies
- * and dashed with what else it needs while it doesn't. Hidden when there are none.
+ * The "Abilities" line under the attack conditions: one toggle pill per unit, leader, army and
+ * detachment ability of the attack, with its name, like the conditions. Switched on, it is filled
+ * while the ability applies and dashed with what else it needs ("Needs: Charged") while it
+ * doesn't. Hidden when there are none.
  */
 export function renderAbilitiesLine(container: HTMLElement, options: AbilitiesLineOptions): AbilitiesLine {
   const { toggles } = options;
@@ -142,7 +140,7 @@ export function renderAbilitiesLine(container: HTMLElement, options: AbilitiesLi
       list.replaceChildren(
         ...abilities.map((sourced) => {
           const { active, reason } = abilityStatus(sourced, carriedTypes, ctx, defense, names);
-          const { description, when } = sourced.ability;
+          const { description } = sourced.ability;
           const title = [
             `${originText(sourced)}: ${abilitySummary(sourced.ability, names)}`,
             description ? markupToText(description) : '',
@@ -150,13 +148,7 @@ export function renderAbilitiesLine(container: HTMLElement, options: AbilitiesLi
           ]
             .filter(Boolean)
             .join('\n');
-          if (when.toggle) return toggleChip(sourced, active, reason, title);
-          return h(
-            'li',
-            { class: `attack-ability ${active ? 'is-active' : 'is-waiting'} attack-ability--${sourced.origin}`, title },
-            h('span', { class: 'attack-ability-name' }, sourced.ability.name),
-            active ? h('span', { class: 'visually-hidden' }, ' (active)') : h('span', { class: 'attack-ability-reason' }, reason),
-          );
+          return toggleChip(sourced, active, reason, title);
         }),
       );
       if (focused) document.getElementById(focused)?.focus();

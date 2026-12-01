@@ -206,8 +206,7 @@ function onInputsChanged(): void {
 function onUnitsChanged(): void {
   reconcileAttacker(state.attacker, state.armies, state.units);
   reconcileDefender(state.defender, state.armies, state.units);
-  // Forget the toggles of abilities that were deleted or are no longer switched on by hand,
-  // and the banners of deleted units.
+  // Forget the toggles of abilities that were deleted, and the banners of deleted units.
   pruneToggles(state.toggles, allAbilities(state.armies, state.units));
   if (pruneBanners(banners, state.units.map((u) => u.id))) saveBanners(banners);
   attackerPicker.render();
@@ -388,8 +387,8 @@ function pickAttacker(unitId: string | null): void {
   loadoutRows.render();
 }
 
-// Situational: saved with the page state, but not part of a unit. Abilities switched on by hand
-// get their own toggle in the Abilities line under the conditions.
+// Situational: saved with the page state, but not part of a unit. Every ability of the attack
+// gets its own toggle in the Abilities line under the conditions.
 renderAttackConditions($('attack-conditions'), { conditions: state.conditions, onChange: onInputsChanged });
 const abilitiesLine = renderAbilitiesLine($('attack-conditions'), { toggles: state.toggles, onToggle: onInputsChanged, names });
 

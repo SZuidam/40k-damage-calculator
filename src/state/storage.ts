@@ -54,8 +54,8 @@ export interface StoredState {
   /** Situational attack conditions (half range, charged): page state only. */
   conditions: AttackConditions;
   /**
-   * The ids of the abilities (with `when.toggle`) switched on on the main page. Page state only,
-   * like `conditions`; ids of abilities that are gone are dropped on load.
+   * The ids of the abilities switched on on the main page (every ability has a toggle). Page
+   * state only, like `conditions`; ids of abilities that are gone are dropped on load.
    */
   toggles: string[];
   iterations: number;
@@ -177,6 +177,7 @@ function normalise(raw: unknown): StoredState {
   reconcileAttacker(attacker, armies, units);
   reconcileDefender(defender, armies, units);
   const toggles = toToggles(raw.toggles);
+  for (const id of alwaysOnAbilityIds(raw)) if (!toggles.includes(id)) toggles.push(id);
   pruneToggles(toggles, allAbilities(armies, units));
   return {
     armies,
@@ -409,8 +410,9 @@ const isBuiltinKey = (v: unknown): v is keyof AttackConditions => BUILTIN_KEYS.i
 
 /**
  * When an ability applies. Abilities saved before toggles existed have `situations`: a list of
- * `{ builtin }` (a built-in condition) and `{ name }` (a situation of the user's own). The
- * built-ins become `conditions`, and any named situation makes the ability switched on by hand.
+ * `{ builtin }` (a built-in condition) and `{ name }` (a situation of the user's own, now the
+ * ability's toggle). The built-ins become `conditions`. (Every ability has a toggle now: an old
+ * `toggle` flag is dropped, see alwaysOnAbilityIds.)
  */
 function toAbilityCondition(value: unknown): AbilityCondition {
   const c = isRecord(value) ? value : {};
@@ -420,7 +422,6 @@ function toAbilityCondition(value: unknown): AbilityCondition {
     ...legacy.map((s) => s.builtin).filter(isBuiltinKey),
   ];
   return {
-    toggle: c.toggle === true || legacy.some((s) => typeof s.name === 'string' && s.name.trim() !== ''),
     conditions: sortConditions(conditions),
     weaponType: c.weaponType === 'ranged' || c.weaponType === 'melee' ? c.weaponType : 'any',
     // Built-in keys or custom keyword ids. Unknown ones are kept for validation to flag.
@@ -502,6 +503,38 @@ export function toUnit(value: unknown): Unit | null {
     ...toUnitStats(value),
     customKeywords: toStrings(value.customKeywords),
     weapons: list(value.weapons, toUnitWeapon),
-    abilities: list(value.abilities, toUnitAbility),
+    abilities: list(value.abilities, toUnitAbility).map(asOwnAbility),
   };
+}
+
+/**
+ * A unit's own ability: the "Units with keyword" filter and the built-in conditions are for army
+ * and detachment rules only, so a unit ability saved with them (before they were taken out of
+ * its editor) drops them rather than keep filters that can't be seen or changed.
+ */
+function asOwnAbility(ability: UnitAbility): UnitAbility {
+  return { ...ability, when: { ...ability.when, conditions: [], unitKeywords: [] } };
+}
+
+/**
+ * The ids of the saved abilities that applied without a toggle: saves from before every ability
+ * had one mark them with `toggle: false` (or, older still, have `situations` without a named
+ * one). Their toggles start switched on, so they keep applying after the upgrade. Saves since
+ * then have neither field, so a toggle switched off stays off.
+ */
+function alwaysOnAbilityIds(raw: Record<string, unknown>): string[] {
+  const abilities = (value: unknown): unknown[] => (isRecord(value) && Array.isArray(value.abilities) ? value.abilities : []);
+  const armies = Array.isArray(raw.armies) ? raw.armies : [];
+  const units = Array.isArray(raw.units) ? raw.units : [];
+  const all = [
+    ...armies.flatMap((army) => [...abilities(army), ...(isRecord(army) && Array.isArray(army.detachments) ? army.detachments.flatMap(abilities) : [])]),
+    ...units.flatMap(abilities),
+  ];
+  return all.filter(isRecord).flatMap((a) => {
+    const when = isRecord(a.when) ? a.when : {};
+    const legacy = Array.isArray(when.situations) ? when.situations.filter(isRecord) : null;
+    const named = legacy?.some((s) => typeof s.name === 'string' && s.name.trim() !== '') ?? false;
+    const wasAlwaysOn = when.toggle === false || (legacy !== null && when.toggle !== true && !named);
+    return wasAlwaysOn && typeof a.id === 'string' && a.id !== '' ? [a.id] : [];
+  });
 }

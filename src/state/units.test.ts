@@ -133,7 +133,7 @@ describe('armies and detachments', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
   });
   const marines = (): Army => ({

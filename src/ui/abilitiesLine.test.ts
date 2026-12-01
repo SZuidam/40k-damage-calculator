@@ -4,23 +4,25 @@ import { noConditions, type AbilityCondition, type WeaponType } from '../types';
 import { abilityStatus, originText } from './abilitiesLine';
 
 const sourced = (when: Partial<AbilityCondition>): SourcedAbility => ({
-  ability: { id: 'a', name: 'A', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] },
+  ability: { id: 'a', name: 'A', description: '', appliesTo: 'unit', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] },
   origin: 'unit',
   from: 'Intercessors',
 });
 
-const ctx = { conditions: noConditions(), toggles: [] as string[], keywords: ['infantry' as const] };
+// The ability's toggle is on, unless a test switches it off.
+const ctx = { conditions: noConditions(), toggles: ['a'] as string[], keywords: ['infantry' as const] };
+const off = { ...ctx, toggles: [] as string[] };
 
 describe('abilityStatus', () => {
   it('is active when its toggle and conditions are on, the target fits and a weapon of its type is ticked', () => {
     expect(abilityStatus(sourced({}), ['ranged'], ctx)).toEqual({ active: true, reason: '' });
     expect(abilityStatus(sourced({ conditions: ['charged'], weaponType: 'melee' }), ['ranged', 'melee'], { ...ctx, conditions: { halfRange: false, charged: true } }).active).toBe(true);
-    expect(abilityStatus(sourced({ toggle: true }), ['ranged'], { ...ctx, toggles: ['a'] }).active).toBe(true);
+    expect(abilityStatus(sourced({}), ['ranged'], off).active).toBe(false);
   });
 
   it('says what it is waiting for', () => {
-    expect(abilityStatus(sourced({ toggle: true, conditions: ['charged'] }), ['ranged'], ctx).reason).toBe('Switched off');
-    expect(abilityStatus(sourced({ toggle: true, conditions: ['halfRange', 'charged'] }), ['ranged'], { ...ctx, toggles: ['a'] }).reason).toBe('Needs: Half range, Charged');
+    expect(abilityStatus(sourced({ conditions: ['charged'] }), ['ranged'], off).reason).toBe('Switched off');
+    expect(abilityStatus(sourced({ conditions: ['halfRange', 'charged'] }), ['ranged'], ctx).reason).toBe('Needs: Half range, Charged');
     expect(abilityStatus(sourced({ targetKeyword: 'monster' }), ['ranged'], ctx).reason).toBe('Needs a Monster target');
     expect(abilityStatus(sourced({ weaponType: 'melee' }), ['ranged'], ctx).reason).toBe('No melee weapon ticked');
     expect(abilityStatus(sourced({}), [], ctx).reason).toBe('No weapon ticked');
@@ -60,9 +62,8 @@ describe('abilityStatus', () => {
     expect(abilityStatus(talon, [], ctx, defense)).toEqual({ active: true, reason: '' });
     talon.ability.effects = [{ kind: 'feelNoPain', on: 5 }, { kind: 'woundPenalty', strongerOnly: true }];
     expect(abilityStatus(talon, ['ranged'], ctx, { toughness: 4, weapons: [{ type: 'ranged', strength: 3 }] })).toEqual({ active: true, reason: '' });
-    talon.ability.when = { ...talon.ability.when, toggle: true };
-    expect(abilityStatus(talon, [], ctx, defense).reason).toBe('Switched off');
-    talon.ability.when = { ...talon.ability.when, toggle: false, targetKeyword: 'monster' };
+    expect(abilityStatus(talon, [], off, defense).reason).toBe('Switched off');
+    talon.ability.when = { ...talon.ability.when, targetKeyword: 'monster' };
     expect(abilityStatus(talon, [], ctx, defense).reason).toBe('Needs a Monster attacker');
   });
 

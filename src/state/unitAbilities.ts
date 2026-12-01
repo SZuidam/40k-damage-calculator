@@ -45,7 +45,7 @@ export interface SourcedAbility {
 /** What decides whether an ability is active, besides the weapon: the page's toggles and the target. */
 export interface AbilityContext {
   conditions: AttackConditions;
-  /** The ids of the abilities switched on by hand (abilities with `when.toggle`). */
+  /** The ids of the abilities switched on (every ability has a toggle on the main page). */
   toggles: readonly string[];
   /**
    * The target's keywords, built-in and custom (for the defender's abilities: the attacking
@@ -91,7 +91,7 @@ export function sortConditions(keys: readonly (keyof AttackConditions)[]): (keyo
 }
 
 export function newAbility(): UnitAbility {
-  return { id: uid('ability'), name: '', description: '', appliesTo: 'unit', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [] };
+  return { id: uid('ability'), name: '', description: '', appliesTo: 'unit', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [] };
 }
 
 /** A copy that shares no arrays or objects with `a`. */
@@ -105,7 +105,7 @@ export function abilityContent(a: AbilityContent): AbilityContent {
     name: a.name,
     description: a.description,
     appliesTo: a.appliesTo,
-    when: { toggle: a.when.toggle, conditions: [...a.when.conditions], weaponType: a.when.weaponType, targetKeyword: a.when.targetKeyword, unitKeywords: [...a.when.unitKeywords] },
+    when: { conditions: [...a.when.conditions], weaponType: a.when.weaponType, targetKeyword: a.when.targetKeyword, unitKeywords: [...a.when.unitKeywords] },
     effects: a.effects.map(copyEffect),
   };
 }
@@ -131,7 +131,6 @@ export function sameAbilityContent(a: AbilityContent, b: AbilityContent): boolea
     a.appliesTo === b.appliesTo &&
     a.when.weaponType === b.when.weaponType &&
     a.when.targetKeyword === b.when.targetKeyword &&
-    a.when.toggle === b.when.toggle &&
     a.when.conditions.length === b.when.conditions.length &&
     a.when.conditions.every((c, i) => c === b.when.conditions[i]) &&
     a.when.unitKeywords.length === b.when.unitKeywords.length &&
@@ -199,7 +198,7 @@ export function canLead(unit: Unit): boolean {
 
 /** What an ability still needs to apply to a weapon (all empty / false when it applies). */
 export interface AbilityNeeds {
-  /** It is switched on by hand and its toggle is off. */
+  /** Its toggle is off. */
   toggle: boolean;
   /** Built-in conditions that are off. */
   conditions: (keyof AttackConditions)[];
@@ -213,7 +212,7 @@ export interface AbilityNeeds {
 export function abilityNeeds(ability: UnitAbility, type: WeaponType | null, ctx: AbilityContext): AbilityNeeds {
   const { when } = ability;
   return {
-    toggle: when.toggle && !ctx.toggles.includes(ability.id),
+    toggle: !ctx.toggles.includes(ability.id),
     conditions: when.conditions.filter((key) => ctx.conditions[key] !== true),
     weaponType: type !== null && when.weaponType !== 'any' && when.weaponType !== type,
     targetKeyword: when.targetKeyword !== null && !(ctx.keywords ?? []).includes(when.targetKeyword),
@@ -288,9 +287,9 @@ export function mortalWoundSources(abilities: readonly UnitAbility[], ctx: Abili
   return out;
 }
 
-/** `toggles` without the ids of abilities that are gone or no longer switched on by hand (in place). */
+/** `toggles` without the ids of abilities that are gone (in place). */
 export function pruneToggles(toggles: string[], abilities: readonly UnitAbility[]): void {
-  const ids = new Set(abilities.filter((a) => a.when.toggle).map((a) => a.id));
+  const ids = new Set(abilities.map((a) => a.id));
   for (let i = toggles.length - 1; i >= 0; i--) if (!ids.has(toggles[i])) toggles.splice(i, 1);
 }
 
@@ -478,13 +477,12 @@ export function unitKeywordsSummary(refs: readonly KeywordRef[], names: KeywordN
 }
 
 /**
- * "Gravis units · Toggled · Charged · Melee · vs Monster", or '' when the ability always applies.
+ * "Gravis units · Charged · Melee · vs Monster", or '' when only its toggle decides.
  * `names` turns keyword references into names (only the built-in ones are known without it).
  */
 export function conditionSummary(c: AbilityCondition, names: KeywordNames = builtinKeywordNames): string {
   return [
     unitKeywordsSummary(c.unitKeywords, names),
-    c.toggle ? 'Toggled' : '',
     ...c.conditions.map(conditionName),
     c.weaponType === 'any' ? '' : WEAPON_TYPE_NAMES[c.weaponType],
     c.targetKeyword === null ? '' : `vs ${names(c.targetKeyword)}`,

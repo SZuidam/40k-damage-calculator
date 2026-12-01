@@ -46,7 +46,7 @@ const rule = (name: string, when: Partial<UnitAbility['when']> = {}): UnitAbilit
   name,
   description: '',
   appliesTo: 'unit',
-  when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
+  when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
   effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
 });
 

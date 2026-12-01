@@ -314,15 +314,15 @@ export interface DefenderProfile {
 /** The values Feel No Pain X+ can take. */
 export const FEEL_NO_PAIN_VALUES = [2, 3, 4, 5, 6] as const;
 
-/** When an ability applies to a weapon's attacks. */
+/**
+ * When an ability applies to a weapon's attacks. Every ability is also switched on by hand: its
+ * name is a toggle on the main page and it only applies while that is on (and these hold).
+ */
 export interface AbilityCondition {
   /**
-   * Switched on by hand: the ability's name is a toggle on the main page and it only applies
-   * while that is on ("Oath of Moment" against the Oath target, "Ingress move"). The other
-   * requirements still have to hold.
+   * Built-in attack conditions that must all be on (AND), in BUILTIN_CONDITIONS order; [] for none.
+   * Only army and detachment rules set them: a unit's own abilities have [].
    */
-  toggle: boolean;
-  /** Built-in attack conditions that must all be on (AND), in BUILTIN_CONDITIONS order; [] for none. */
   conditions: (keyof AttackConditions)[];
   /** Only weapons of this type, or any weapon. */
   weaponType: WeaponType | 'any';
@@ -331,7 +331,8 @@ export interface AbilityCondition {
   /**
    * Only for units with any of these keywords ("Gravis units get +1 to hit"), built-in or custom;
    * [] for every unit. An attacking unit counts with its attached leader's keywords; a defensive
-   * ability checks the defending unit. A rule whose keywords the unit lacks is left out.
+   * ability checks the defending unit. A rule whose keywords the unit lacks is left out. Only
+   * army and detachment rules set them: a unit's own abilities have [].
    */
   unitKeywords: KeywordRef[];
 }
