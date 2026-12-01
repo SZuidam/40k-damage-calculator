@@ -562,6 +562,17 @@ The kill count of a sequence of damage rolls (with excess damage lost) stays the
 
 **Verification:** `npm test` 530/530 (the 9 optimiser tests and the `reorderCarried` test removed; `syncLoadout`, `reconcileAttacker` and storage load tests updated for the unit's order). `npm run build` is clean.
 
+
+## Ranged and melee groups (session 31, 2026-12-01, branch `ability-modal-tweaks`)
+
+**What (user request):** with the order optimiser gone the weapon order matters less, so the main page splits the attacker's weapons into a **Ranged** and a **Melee** group: a thin rule with the kind's name inline (a short lead rule, the name, then a rule to the end of the line) starts each group. Ranged weapons fire first, then melee, each in the unit's order, so the firing numbers run top to bottom across both groups.
+
+**Code:** `firingOrder` in `state/loadout.ts` (ranged first, then melee, stable); `newLoadout` and `syncLoadout` follow it, so saved loadouts are re-sorted on load. `LoadoutRows.render` inserts an `li.weapon-group` (role `presentation`) before the first row of each kind; `.weapon-group` CSS. The attacker hint in `index.html` now says "ranged before melee". The small **Melee** tag in front of a melee weapon's stat chips is gone (the divider says it now): removed from `statChips` with its `.chip-tag` CSS.
+
+**Storage / share:** key and `SHARE_VERSION` unchanged.
+
+**Verification:** `npm test` 532/532 (new: `firingOrder`, and a new / synced loadout in that order). `npm run build` is clean. Checked in Chrome on the dev server: the Intercessor Squad shows Ranged (Bolt rifle, Bolt pistol) and Melee (Close combat weapon) under their dividers, without the Melee tag on the Close combat weapon.
+
 ## Housekeeping
 
 - The repo is on GitHub (`origin`, branch `master`). The remote also has an unrelated `main` branch from when the repo was created; `master` is the working branch.

@@ -292,6 +292,36 @@ select[aria-invalid='true'] {
   display: none;
 }
 
+/* The divider that starts the ranged and the melee weapons: a short rule, the kind, then a rule to the end. */
+.weapon-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.weapon-group::before,
+.weapon-group::after {
+  content: '';
+  border-top: 1px solid var(--border);
+}
+
+.weapon-group::before {
+  flex: 0 0 12px;
+}
+
+.weapon-group::after {
+  flex: 1;
+}
+
+.weapon-group:not(:first-child) {
+  margin-top: 6px;
+}
+
 .stat-chips {
   display: flex;
   flex-wrap: wrap;
@@ -325,15 +355,6 @@ select[aria-invalid='true'] {
 .chip-bonus {
   color: var(--accent);
   font-weight: 700;
-}
-
-/* "Melee" in front of the stat chips of a melee weapon. */
-.chip-tag {
-  color: var(--text-secondary);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .chips-empty {

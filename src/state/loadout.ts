@@ -19,18 +19,26 @@ export function weaponCount(weapon: StoredWeapon, models: number): number {
   return weapon.defaultWargear ? models : 1;
 }
 
-/** A fresh loadout for `unit` of `models` models: every weapon, in the unit's order, not carried, weaponCount each. */
+/**
+ * The unit's weapons in firing order: the ranged weapons first, then the melee weapons, each in the
+ * unit's order. The main page lists them the same way, in a Ranged and a Melee group.
+ */
+export function firingOrder(unit: Pick<Unit, 'weapons'>): StoredWeapon[] {
+  return [...unit.weapons.filter((w) => w.type !== 'melee'), ...unit.weapons.filter((w) => w.type === 'melee')];
+}
+
+/** A fresh loadout for `unit` of `models` models: every weapon, in firing order, not carried, weaponCount each. */
 export function newLoadout(unit: Unit, models: number): LoadoutRow[] {
-  return unit.weapons.map((w) => ({ weaponId: w.id, carried: false, count: weaponCount(w, models) }));
+  return firingOrder(unit).map((w) => ({ weaponId: w.id, carried: false, count: weaponCount(w, models) }));
 }
 
 /**
- * `rows` matched to the unit's current weapons, in the unit's order (the firing order): rows keep
- * their ticks and counts; rows of weapons the unit no longer has (and duplicate rows) are dropped;
+ * `rows` matched to the unit's current weapons, in firing order (see firingOrder): rows keep their
+ * ticks and counts; rows of weapons the unit no longer has (and duplicate rows) are dropped;
  * weapons without a row get one as in newLoadout (for a unit of `models` models).
  */
 export function syncLoadout(rows: readonly LoadoutRow[], unit: Unit, models: number): LoadoutRow[] {
-  return unit.weapons.map((w) => {
+  return firingOrder(unit).map((w) => {
     const row = rows.find((r) => r.weaponId === w.id);
     return row ? { ...row } : { weaponId: w.id, carried: false, count: weaponCount(w, models) };
   });

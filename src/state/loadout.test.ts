@@ -7,6 +7,7 @@ import {
   defaultArmyId,
   defenderOf,
   leaderChoices,
+  firingOrder,
   newLoadout,
   reconcileAttacker,
   reconcileDefender,
@@ -66,7 +67,7 @@ describe('weaponCount', () => {
 });
 
 describe('newLoadout', () => {
-  it('lists every weapon in the unit’s order, unticked, one per model', () => {
+  it('lists every weapon, unticked, one per model', () => {
     expect(newLoadout(unit(), 5)).toEqual([row('w-bolt', false, 5), row('w-pistol', false, 5), row('w-ccw', false, 5)]);
     expect(newLoadout(unit(), 1)).toEqual([row('w-bolt', false, 1), row('w-pistol', false, 1), row('w-ccw', false, 1)]);
     expect(newLoadout(unit({ weapons: [] }), 5)).toEqual([]);
@@ -74,6 +75,20 @@ describe('newLoadout', () => {
 
   it('gives wargear that isn’t default a count of 1', () => {
     expect(newLoadout(withPowerFist(), 10)).toEqual([row('w-bolt', false, 10), row('w-fist', false, 1), row('w-ccw', false, 10)]);
+  });
+});
+
+describe('firingOrder', () => {
+  const melee = (id: string, name: string): StoredWeapon => ({ ...weapon(id, name), type: 'melee' });
+  const mixed = () => unit({ weapons: [melee('w-fist', 'Power fist'), weapon('w-bolt', 'Bolt rifle'), melee('w-ccw', 'Close combat weapon'), weapon('w-pistol', 'Bolt pistol')] });
+
+  it('puts the ranged weapons before the melee weapons, each in the unit’s order', () => {
+    expect(firingOrder(mixed()).map((w) => w.id)).toEqual(['w-bolt', 'w-pistol', 'w-fist', 'w-ccw']);
+  });
+
+  it('is the order of a new and a synced loadout', () => {
+    expect(newLoadout(mixed(), 5).map((r) => r.weaponId)).toEqual(['w-bolt', 'w-pistol', 'w-fist', 'w-ccw']);
+    expect(syncLoadout([row('w-fist', true, 1), row('w-bolt', true, 5)], mixed(), 5)).toEqual([row('w-bolt', true, 5), row('w-pistol', false, 5), row('w-fist', true, 1), row('w-ccw', false, 5)]);
   });
 });
 
@@ -90,7 +105,7 @@ describe('syncLoadout', () => {
     expect(syncLoadout([row('w-bolt', true, 4)], withPowerFist(), 4)).toEqual([row('w-bolt', true, 4), row('w-fist', false, 1), row('w-ccw', false, 4)]);
   });
 
-  it('follows the unit’s order, keeps ticks and counts, drops removed weapons and duplicates, adds new weapons', () => {
+  it('follows the firing order, keeps ticks and counts, drops removed weapons and duplicates, adds new weapons', () => {
     const rows = [row('w-ccw', true, 2), row('w-gone', true, 1), row('w-bolt', true, 8), row('w-ccw', false, 9)];
     const synced = syncLoadout(rows, unit(), 5);
     expect(synced).toEqual([row('w-bolt', true, 8), row('w-pistol', false, 5), row('w-ccw', true, 2)]);

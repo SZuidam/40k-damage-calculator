@@ -1,5 +1,5 @@
 import type { SourcedAbility } from '../state/unitAbilities';
-import type { AttackConditions, AttackerSelection, DamageRerollThresholds, LoadoutRow, StoredWeapon, Unit } from '../types';
+import { WEAPON_TYPE_NAMES, type AttackConditions, type AttackerSelection, type DamageRerollThresholds, type LoadoutRow, type StoredWeapon, type Unit, type WeaponType } from '../types';
 import { h, numberValue, setFieldError } from './dom';
 import { statChips, type ChipDefender, type ChipDefense } from './statChips';
 import { validateLoadoutRow } from './validation';
@@ -29,8 +29,9 @@ export interface LoadoutRowsOptions {
 
 /**
  * The attacking unit's weapons on the main page, one row each: a checkbox for whether the unit
- * carries it, how many it carries (Count) and the weapon's stat chips, in the unit's order. Only
- * carried rows fire, top to bottom; they are numbered in firing order. Edits mutate
+ * carries it, how many it carries (Count) and the weapon's stat chips, in firing order (ranged
+ * first, then melee; see firingOrder), each kind under its own divider. Only carried rows fire,
+ * top to bottom; they are numbered in firing order. Edits mutate
  * `selection.rows` in place; after the caller replaces the rows (another unit), call render().
  */
 export class LoadoutRows {
@@ -54,12 +55,18 @@ export class LoadoutRows {
     const unit = this.options.unit();
     const rows = this.selection.rows;
     this.updaters = [];
-    const items = unit
-      ? rows.flatMap((row) => {
-          const weapon = unit.weapons.find((w) => w.id === row.weaponId);
-          return weapon ? [this.row(row, weapon)] : [];
-        })
-      : [];
+    const items: HTMLLIElement[] = [];
+    let group: WeaponType | null = null;
+    for (const row of unit ? rows : []) {
+      const weapon = unit?.weapons.find((w) => w.id === row.weaponId);
+      if (!weapon) continue;
+      // The rows come ranged first, then melee: a divider starts each kind.
+      if (weapon.type !== group) {
+        group = weapon.type;
+        items.push(h('li', { class: 'weapon-group', role: 'presentation' }, h('span', {}, WEAPON_TYPE_NAMES[group])));
+      }
+      items.push(this.row(row, weapon));
+    }
     this.list.replaceChildren(...items);
     this.list.hidden = items.length === 0;
     this.empty.hidden = items.length > 0;
