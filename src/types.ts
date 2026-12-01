@@ -154,6 +154,11 @@ export interface WeaponStats {
   /** Damage per unsaved wound, as a dice expression. */
   damage: string;
   abilities: WeaponAbilities;
+  /**
+   * Carried by every model: its loadout count follows the unit's Models. Off for wargear only
+   * some models carry (Power Fist): count 1.
+   */
+  defaultWargear: boolean;
 }
 
 /** A weapon profile of a unit: its stats plus an id that is unique within the unit. */

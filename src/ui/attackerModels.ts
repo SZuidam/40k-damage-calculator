@@ -13,8 +13,8 @@ export interface AttackerModels {
 
 /**
  * The attacker's Models: how many models the unit has, for abilities that roll one D6 per model
- * ("Inflict mortal wounds"). An attached leader adds one. Weapons keep their own counts per row.
- * Edits mutate `selection.models` in place and call `onChange`.
+ * ("Inflict mortal wounds"), and the count of every default-wargear weapon (see scaleLoadout). An
+ * attached leader adds one D6. Edits mutate `selection.models` in place and call `onChange`.
  */
 export function renderAttackerModels(selection: AttackerSelection, onChange: () => void): AttackerModels {
   const { min, max } = LIMITS.attackerModels;
@@ -24,6 +24,8 @@ export function renderAttackerModels(selection: AttackerSelection, onChange: () 
   const hint = h('p', { class: 'picker-hint attacker-models-hint', id: 'attacker-models-hint', 'aria-live': 'polite', hidden: true });
 
   const render = () => {
+    // A pick sets the size: show it, but never overwrite what the user is typing.
+    if (document.activeElement !== input && !Object.is(numberValue(input), selection.models)) input.value = String(selection.models);
     const error = validateAttackerModels(selection.models);
     setFieldError(input, error);
     if (error) {

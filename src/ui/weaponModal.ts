@@ -6,7 +6,7 @@ import { openModal } from './modal';
 import { MAX_WEAPON_NAME, hasErrors, validateWeaponStats } from './validation';
 import { weaponAbilityEditor } from './weaponAbilityEditor';
 
-const NEW_WEAPON: WeaponStats = { name: '', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() };
+const NEW_WEAPON: WeaponStats = { name: '', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities(), defaultWargear: true };
 
 let modalCounter = 0;
 
@@ -108,6 +108,14 @@ export function openWeaponModal(initial?: WeaponStats, { takenNames }: WeaponMod
         return h('label', { class: 'toggle-pill' }, radio, h('span', {}, WEAPON_TYPE_NAMES[type]));
       });
       const typeGroup = h('fieldset', { class: 'toggle-group segmented' }, h('legend', {}, 'Type'), h('div', { class: 'toggle-pills' }, ...typeRadios));
+      // Default wargear: on for weapons every model carries (count follows Models), off for a Power Fist and the like (count 1).
+      const defaultWargear = h('input', { id: id('default-wargear'), type: 'checkbox', class: 'toggle-input', checked: draft.defaultWargear });
+      defaultWargear.addEventListener('change', () => (draft.defaultWargear = defaultWargear.checked));
+      const defaultWargearPill = h(
+        'div',
+        { class: 'toggle-pills' },
+        h('label', { class: 'toggle-pill', title: "Carried by every model in the unit: its count follows the unit's Models." }, defaultWargear, h('span', {}, 'Default wargear')),
+      );
 
       bind(attacks, () => (draft.attacks = attacks.value));
       bind(skill, () => (draft.skill = numberValue(skill)));
@@ -135,6 +143,7 @@ export function openWeaponModal(initial?: WeaponStats, { takenNames }: WeaponMod
         { class: 'modal-body', novalidate: true },
         field('Name', name, 'field--name'),
         typeGroup,
+        defaultWargearPill,
         h('div', { class: 'weapon-stats-grid' }, field('A', attacks), skillField, field('S', strength), field('AP', ap), field('D', damage)),
         abilityEditor.element,
         errors,

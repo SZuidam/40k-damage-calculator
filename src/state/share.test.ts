@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { noAbilities, type StoredWeapon, type Unit, type UnitAbility } from '../types';
 import { SHARE_FORMAT, SHARE_VERSION, applyImport, buildShareFile, parseShareText, planImport, sameUnitContent, serializeShareFile, uniqueName, type ShareData, type ShareState } from './share';
 
-const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() });
-const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() });
-const blade = (): StoredWeapon => ({ id: 'w-blade', name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: { ...noAbilities(), lethalHits: true, anti: { infantry: 4 } } });
+const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities(), defaultWargear: true });
+const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities(), defaultWargear: true });
+const blade = (): StoredWeapon => ({ id: 'w-blade', name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: { ...noAbilities(), lethalHits: true, anti: { infantry: 4 } }, defaultWargear: true });
 
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
@@ -58,7 +58,7 @@ describe('buildShareFile', () => {
       ['Test dummy', null],
     ]);
     expect(JSON.stringify(exported)).not.toContain('"id"');
-    expect(exported.units[0].weapons[0]).toEqual({ name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: blade().abilities });
+    expect(exported.units[0].weapons[0]).toEqual({ name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: blade().abilities, defaultWargear: true });
   });
 
   it('exports a unit whose army is gone as "No army"', () => {
@@ -74,6 +74,18 @@ describe('parseShareText', () => {
     expect(data.units).toHaveLength(3);
     expect(data.units[1]).toMatchObject({ name: 'Bloodletters', army: 'Chaos Daemons', save: 7, invuln: 5, wounds: 1, keywords: ['infantry'] });
     expect(data.units[1].weapons[0].abilities).toEqual(blade().abilities);
+  });
+
+  it('round trips default wargear, and reads older files without it as default', () => {
+    const source = sourceState();
+    source.units[0] = unit({ weapons: [bolt(), { ...pistol(), defaultWargear: false }] });
+    expect(roundTrip(source).units[0].weapons.map((w) => w.defaultWargear)).toEqual([true, false]);
+    const exported = buildShareFile(sourceState(), ['u1']);
+    const old = JSON.parse(serializeShareFile(exported)) as { units: { weapons: Record<string, unknown>[] }[] };
+    for (const w of old.units[0].weapons) delete w.defaultWargear;
+    const parsed = parseShareText(JSON.stringify(old));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.data.units[0].weapons.map((w) => w.defaultWargear)).toEqual([true, true]);
   });
 
   it('round trips the core abilities, and reads older files without them', () => {
@@ -151,6 +163,7 @@ describe('planImport', () => {
     expect(sameUnitContent(a, unit({ id: 'x', name: 'Other', armyId: null }))).toBe(true);
     expect(sameUnitContent(a, unit({ weapons: [{ ...bolt(), name: 'Bolter' }, pistol()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ weapons: [{ ...bolt(), ap: -2 }, pistol()] }))).toBe(false);
+    expect(sameUnitContent(a, unit({ weapons: [bolt(), { ...pistol(), defaultWargear: false }] }))).toBe(false);
     expect(sameUnitContent(a, unit({ weapons: [pistol(), bolt()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ keywords: [] }))).toBe(false);
     expect(sameUnitContent(a, unit({ stealth: true }))).toBe(false);

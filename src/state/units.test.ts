@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { noAbilities, type Army, type StoredWeapon, type Unit, type UnitAbility } from '../types';
 import { armySummary, copyArmy, copyUnit, deleteArmy, detachmentSummary, groupUnits, isNameTaken, newArmy, newDetachment, newUnit, sameArmy, sameUnit, unitSummary, unitsInArmy } from './units';
 
-const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() });
-const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() });
+const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities(), defaultWargear: true });
+const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities(), defaultWargear: true });
 
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',

@@ -28,7 +28,7 @@ import {
 } from '../types';
 import { uid } from './ids';
 import { promoteBuiltinKeywords, pruneUnitKeywords } from './keywords';
-import { DEFAULT_UNIT_MODELS, DEFAULT_WEAPON_COUNT, defaultArmyId, newLoadout, reconcileAttacker, reconcileDefender } from './loadout';
+import { DEFAULT_UNIT_MODELS, defaultArmyId, newLoadout, reconcileAttacker, reconcileDefender } from './loadout';
 import { pickStats } from './presets';
 import { BUILTIN_CONDITIONS, allAbilities, pruneToggles, sortConditions } from './unitAbilities';
 
@@ -78,6 +78,7 @@ const exampleWeapon = (name: string, attacks: string, ap: number, type: WeaponTy
   ap,
   damage: '1',
   abilities: noAbilities(),
+  defaultWargear: true,
 });
 
 /**
@@ -106,7 +107,7 @@ function withExample(state: StoredState): StoredState {
     weapons: [exampleWeapon('Bolt rifle', '2', -1), exampleWeapon('Bolt pistol', '1', 0), exampleWeapon('Close combat weapon', '3', 0, 'melee')],
     abilities: [],
   };
-  const rows = newLoadout(unit);
+  const rows = newLoadout(unit, DEFAULT_UNIT_MODELS);
   rows[0].carried = true;
   return {
     ...state,
@@ -219,7 +220,7 @@ function toAttacker(value: unknown): AttackerSelection {
 
 function toLoadoutRow(value: unknown): LoadoutRow | null {
   if (!isRecord(value) || typeof value.weaponId !== 'string') return null;
-  return { weaponId: value.weaponId, carried: value.carried === true, count: num(value.count, DEFAULT_WEAPON_COUNT) };
+  return { weaponId: value.weaponId, carried: value.carried === true, count: num(value.count, DEFAULT_UNIT_MODELS) };
 }
 
 function toDefenderSelection(value: unknown): DefenderSelection {
@@ -308,6 +309,8 @@ export function toWeaponStats(value: unknown): WeaponStats | null {
     strength: num(value.strength, 4),
     ap: num(value.ap, 0),
     abilities: toAbilities(value.abilities),
+    // Weapons saved before the flag existed scaled with the unit (5 each): they stay default wargear.
+    defaultWargear: value.defaultWargear !== false,
   });
 }
 

@@ -1,7 +1,7 @@
 import './style.css';
 import { optimiseOrder, type OptimiseResult } from './engine/optimise';
 import { simulate } from './engine/simulate';
-import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newLoadout, reconcileAttacker, reconcileDefender, reorderCarried, resolveLoadout, selectedDetachments, unitsOfArmy } from './state/loadout';
+import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newLoadout, reconcileAttacker, reconcileDefender, reorderCarried, resolveLoadout, scaleLoadout, selectedDetachments, startingModels, unitsOfArmy } from './state/loadout';
 import { bannerCss, loadBanners, pruneBanners, saveBanners } from './state/banners';
 import { keywordNames, keywordRefs } from './state/keywords';
 import { loadState, saveState } from './state/storage';
@@ -313,8 +313,20 @@ function runSimulation(): void {
 
 // ---------- Attacker ----------
 
-// The unit's size, at the end of the picker row. It stays when another unit is picked (like the defender's).
-const attackerModels = renderAttackerModels(state.attacker, onInputsChanged);
+// The unit's size, at the end of the picker row. Picking a unit resets it to the unit's starting
+// size (startingModels); changing it rescales the default-wargear rows of the loadout.
+const attackerModels = renderAttackerModels(state.attacker, onAttackerModelsChanged);
+
+/** The attacker's Models changed: default-wargear rows follow it (only while the value is valid). */
+function onAttackerModelsChanged(): void {
+  const unit = attackingUnit();
+  if (unit && !validateAttackerModels(state.attacker.models)) {
+    scaleLoadout(state.attacker.rows, unit, state.attacker.models);
+    // Rebuilds only the rows, so the Models input keeps its focus.
+    loadoutRows.render();
+  }
+  onInputsChanged();
+}
 
 const attackerPicker = new UnitPicker({
   idPrefix: 'attacker',
@@ -377,12 +389,16 @@ function renderBanners(): void {
   renderBanner(defenderBanner, state.defender.unitId);
 }
 
-/** Pick the attacking unit: its weapons start unticked, DEFAULT_WEAPON_COUNT each, without a leader. */
+/**
+ * Pick the attacking unit, without a leader: Models starts at the unit's starting size
+ * (startingModels) and its weapons start unticked, weaponCount each.
+ */
 function pickAttacker(unitId: string | null): void {
   const unit = findUnit(unitId);
   state.attacker.unitId = unit?.id ?? null;
   state.attacker.leaderId = null;
-  state.attacker.rows = unit ? newLoadout(unit) : [];
+  if (unit) state.attacker.models = startingModels(unit);
+  state.attacker.rows = unit ? newLoadout(unit, state.attacker.models) : [];
   attackerModels.render();
   loadoutRows.render();
 }
@@ -425,8 +441,10 @@ const defenderPicker = new UnitPicker({
     onInputsChanged();
   },
   onUnitChange: (unitId) => {
-    // The number of models stays: it is the size of whatever unit is picked.
-    state.defender.unitId = findUnit(unitId)?.id ?? null;
+    // The number of models starts at the picked unit's starting size (1 for a Vehicle, Monster or Character).
+    const unit = findUnit(unitId);
+    state.defender.unitId = unit?.id ?? null;
+    if (unit) state.defender.models = startingModels(unit);
     defenderPicker.render();
     defenderPanel.render();
     onInputsChanged();

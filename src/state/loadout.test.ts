@@ -12,12 +12,15 @@ import {
   reconcileDefender,
   reorderCarried,
   resolveLoadout,
+  scaleLoadout,
   selectedDetachments,
+  startingModels,
   syncLoadout,
   unitsOfArmy,
+  weaponCount,
 } from './loadout';
 
-const weapon = (id: string, name: string, attacks = '1'): StoredWeapon => ({ id, name, type: 'ranged', attacks, skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() });
+const weapon = (id: string, name: string, attacks = '1'): StoredWeapon => ({ id, name, type: 'ranged', attacks, skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities(), defaultWargear: true });
 
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
@@ -43,17 +46,54 @@ const armies = (): Army[] => [
 
 const row = (weaponId: string, carried: boolean, count: number): LoadoutRow => ({ weaponId, carried, count });
 
+/** The test unit with its pistol as wargear only one model carries. */
+const withPowerFist = () => unit({ weapons: [weapon('w-bolt', 'Bolt rifle', '2'), { ...weapon('w-fist', 'Power fist', '3'), defaultWargear: false }, weapon('w-ccw', 'Close combat weapon', '3')] });
+
+describe('startingModels', () => {
+  it('starts a Vehicle, Monster or Character at 1 model and anything else at 5', () => {
+    expect(startingModels({ keywords: ['infantry'] })).toBe(5);
+    expect(startingModels({ keywords: [] })).toBe(5);
+    expect(startingModels({ keywords: ['vehicle', 'walker'] })).toBe(1);
+    expect(startingModels({ keywords: ['monster'] })).toBe(1);
+    expect(startingModels({ keywords: ['infantry', 'character'] })).toBe(1);
+  });
+});
+
+describe('weaponCount', () => {
+  it('gives default wargear one per model and other wargear 1', () => {
+    expect(weaponCount(weapon('w', 'Bolt rifle'), 7)).toBe(7);
+    expect(weaponCount({ ...weapon('w', 'Power fist'), defaultWargear: false }, 7)).toBe(1);
+  });
+});
+
 describe('newLoadout', () => {
-  it('lists every weapon in the unit’s order, unticked, 5 each', () => {
-    expect(newLoadout(unit())).toEqual([row('w-bolt', false, 5), row('w-pistol', false, 5), row('w-ccw', false, 5)]);
-    expect(newLoadout(unit({ weapons: [] }))).toEqual([]);
+  it('lists every weapon in the unit’s order, unticked, one per model', () => {
+    expect(newLoadout(unit(), 5)).toEqual([row('w-bolt', false, 5), row('w-pistol', false, 5), row('w-ccw', false, 5)]);
+    expect(newLoadout(unit(), 1)).toEqual([row('w-bolt', false, 1), row('w-pistol', false, 1), row('w-ccw', false, 1)]);
+    expect(newLoadout(unit({ weapons: [] }), 5)).toEqual([]);
+  });
+
+  it('gives wargear that isn’t default a count of 1', () => {
+    expect(newLoadout(withPowerFist(), 10)).toEqual([row('w-bolt', false, 10), row('w-fist', false, 1), row('w-ccw', false, 10)]);
+  });
+});
+
+describe('scaleLoadout', () => {
+  it('sets every default-wargear row to the new size, overwriting typed counts, and leaves the rest', () => {
+    const rows = [row('w-bolt', true, 7), row('w-fist', true, 2), row('w-ccw', false, 10), row('w-gone', true, 3)];
+    scaleLoadout(rows, withPowerFist(), 6);
+    expect(rows).toEqual([row('w-bolt', true, 6), row('w-fist', true, 2), row('w-ccw', false, 6), row('w-gone', true, 3)]);
   });
 });
 
 describe('syncLoadout', () => {
+  it('appends new weapons by weaponCount', () => {
+    expect(syncLoadout([row('w-bolt', true, 4)], withPowerFist(), 4)).toEqual([row('w-bolt', true, 4), row('w-fist', false, 1), row('w-ccw', false, 4)]);
+  });
+
   it('keeps order, ticks and counts, drops removed weapons and duplicates, appends new weapons', () => {
     const rows = [row('w-ccw', true, 2), row('w-gone', true, 1), row('w-bolt', true, 8), row('w-ccw', false, 9)];
-    const synced = syncLoadout(rows, unit());
+    const synced = syncLoadout(rows, unit(), 5);
     expect(synced).toEqual([row('w-ccw', true, 2), row('w-bolt', true, 8), row('w-pistol', false, 5)]);
     // Copies: editing the result leaves the input alone.
     synced[0].count = 3;
@@ -225,7 +265,7 @@ describe('abilities in the loadout', () => {
     u.weapons[2].type = 'melee';
     return u;
   };
-  const allCarried = (u: Unit) => newLoadout(u).map((r) => ({ ...r, carried: true }));
+  const allCarried = (u: Unit) => newLoadout(u, 5).map((r) => ({ ...r, carried: true }));
 
   it('applies an ability only to the weapons it is active for', () => {
     const u = squad();

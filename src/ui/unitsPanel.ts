@@ -322,7 +322,7 @@ export class UnitsPanel {
           return h(
             'li',
             { class: 'manage-item' },
-            h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, w.name), h('span', { class: 'manage-detail' }, statsSummary(w))),
+            h('div', { class: 'manage-text' }, h('span', { class: 'manage-name' }, w.name), h('span', { class: 'manage-detail' }, w.defaultWargear ? statsSummary(w) : `${statsSummary(w)} · 1 per unit`)),
             h('div', { class: 'row-actions' }, edit, remove),
           );
         }),

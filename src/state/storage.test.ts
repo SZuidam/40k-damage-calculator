@@ -14,8 +14,8 @@ function memoryStorage(initial: Record<string, string> = {}): KeyValueStorage & 
   };
 }
 
-const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() });
-const las = (): StoredWeapon => ({ id: 'w-las', name: 'Lascannon', type: 'ranged', attacks: '1', skill: 3, strength: 12, ap: -3, damage: 'D6+1', abilities: noAbilities() });
+const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities(), defaultWargear: true });
+const las = (): StoredWeapon => ({ id: 'w-las', name: 'Lascannon', type: 'ranged', attacks: '1', skill: 3, strength: 12, ap: -3, damage: 'D6+1', abilities: noAbilities(), defaultWargear: true });
 
 const intercessors = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
@@ -365,6 +365,15 @@ describe('weapon type on load', () => {
     const { type: _, ...untyped } = bolt();
     const state = load(v5({ units: [{ ...intercessors(), weapons: [untyped, { ...las(), type: 'psychic' }, { ...bolt(), id: 'w-ccw', name: 'Chainsword', type: 'melee' }] }] }));
     expect(state.units[0].weapons.map((w) => w.type)).toEqual(['ranged', 'ranged', 'melee']);
+  });
+});
+
+describe('default wargear on load', () => {
+  it('makes weapons saved without the flag default wargear, and keeps false', () => {
+    const { defaultWargear: _, ...unflagged } = bolt();
+    const state = load(v5({ units: [{ ...intercessors(), weapons: [unflagged, { ...las(), defaultWargear: false }] }] }));
+    expect(state.units[0].weapons.map((w) => w.defaultWargear)).toEqual([true, false]);
+    expect(loadState(memoryStorage({ [STORAGE_KEY]: JSON.stringify(state) })).units[0].weapons.map((w) => w.defaultWargear)).toEqual([true, false]);
   });
 });
 
