@@ -1,7 +1,6 @@
 import './style.css';
-import { optimiseOrder, type OptimiseResult } from './engine/optimise';
 import { simulate } from './engine/simulate';
-import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newLoadout, reconcileAttacker, reconcileDefender, reorderCarried, resolveLoadout, scaleLoadout, selectedDetachments, startingModels, unitsOfArmy } from './state/loadout';
+import { armyOf, carriedWeapons, defenseContext, defenderOf, leaderChoices, newLoadout, reconcileAttacker, reconcileDefender, resolveLoadout, scaleLoadout, selectedDetachments, startingModels, unitsOfArmy } from './state/loadout';
 import { bannerCss, loadBanners, pruneBanners, saveBanners } from './state/banners';
 import { keywordNames, keywordRefs } from './state/keywords';
 import { loadState, saveState } from './state/storage';
@@ -22,8 +21,6 @@ import { UnitPicker } from './ui/unitPicker';
 import { UnitsPanel } from './ui/unitsPanel';
 import { hasErrors, validateAbilities, validateAttackerModels, validateDefender, validateIterations, validateLoadoutRow } from './ui/validation';
 
-const OPTIMISE_DEBOUNCE_MS = 200;
-
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 /** All app state. Objects and arrays are mutated in place: the views hold references to them. */
@@ -31,18 +28,11 @@ const state = loadState();
 /** Banner images by unit id: stored apart from `state`; only links are exported. */
 const banners = loadBanners();
 const form = $<HTMLFormElement>('calculator');
-const optimiseButton = $<HTMLButtonElement>('optimise');
-const optimiseBadge = $<HTMLSpanElement>('optimise-badge');
-const optimiseStatus = $<HTMLParagraphElement>('optimise-status');
 const simulateButton = $<HTMLButtonElement>('simulate');
 const runStatus = $<HTMLParagraphElement>('run-status');
 const results = createResultsView($('results'));
 
 let hasResults = false;
-let optimiseTimer: number | undefined;
-let lastOptimise: OptimiseResult | null = null;
-let reorderNote = '';
-let reordering = false;
 
 const findUnit = (id: string | null): Unit | undefined => state.units.find((u) => u.id === id);
 const attackingUnit = () => findUnit(state.attacker.unitId);
@@ -171,7 +161,7 @@ function blockedReason(): string {
   return '';
 }
 
-/** Anything that feeds the simulation changed: save, refresh the views and re-run the optimiser. */
+/** Anything that feeds the simulation changed: save and refresh the views. */
 function onInputsChanged(): void {
   saveState(state);
   // The Blast / Cleave extra attacks on the A chips depend on the defender's model count,
@@ -191,12 +181,10 @@ function onInputsChanged(): void {
     defenseAbilityContext(),
     defender ? { toughness: defender.toughness, weapons: attackerWeapons().map((w) => ({ type: w.type, strength: w.strength })) } : undefined,
   );
-  if (!reordering) reorderNote = '';
   const reason = blockedReason();
   simulateButton.disabled = reason !== '';
   runStatus.textContent = reason;
   if (hasResults) results.markStale(true);
-  scheduleOptimise();
 }
 
 /**
@@ -216,79 +204,6 @@ function onUnitsChanged(): void {
   defenderPanel.render();
   onInputsChanged();
 }
-
-// ---------- Optimiser ----------
-
-function scheduleOptimise(): void {
-  window.clearTimeout(optimiseTimer);
-  lastOptimise = null;
-  setOptimiseState('pending');
-  optimiseTimer = window.setTimeout(runOptimise, OPTIMISE_DEBOUNCE_MS);
-}
-
-function runOptimise(): void {
-  if (carried().length < 2) return setOptimiseState('single');
-  if (blockedReason() !== '') return setOptimiseState('invalid');
-  // Resolved index i is carried row i.
-  // Mortal wounds always come first and aren't reordered.
-  lastOptimise = optimiseOrder(attackerWeapons(), effectiveDefender(defendingUnit()!), undefined, attackerMortals());
-  setOptimiseState('ready');
-}
-
-type OptimiseState = 'pending' | 'single' | 'invalid' | 'ready';
-
-/** Update the Optimise order button, its badge and its status line under the rows. */
-function setOptimiseState(kind: OptimiseState): void {
-  const result = lastOptimise;
-  const beneficial = kind === 'ready' && result !== null && result.beneficial;
-  optimiseButton.classList.toggle('is-recommended', beneficial);
-  optimiseButton.disabled = kind !== 'ready';
-  optimiseBadge.hidden = !beneficial;
-
-  if (kind === 'single') {
-    optimiseStatus.textContent = carried().length === 0 ? '' : 'Tick a second weapon to compare orders.';
-    optimiseButton.title = '';
-  } else if (kind === 'invalid') {
-    optimiseStatus.textContent = '';
-    optimiseButton.title = '';
-  } else if (kind === 'pending' || !result) {
-    optimiseButton.title = '';
-  } else if (result.beneficial) {
-    const gain = `+${result.gain.toFixed(2)}`;
-    const weapons = attackerWeapons();
-    const order = result.bestOrder.map((i) => weaponLabel(weapons, i)).join(' → ');
-    const range = `${result.current.expectedModelsDestroyed.toFixed(2)} → ${result.best.expectedModelsDestroyed.toFixed(2)}`;
-    optimiseBadge.textContent = `${gain} models`;
-    optimiseStatus.textContent = `Better order found: ${gain} models destroyed on average (${range}).`;
-    optimiseButton.title = `${order}${result.method === 'greedy' ? ' (greedy search)' : ''}`;
-  } else {
-    const verdict = result.method === 'greedy' ? 'No better order found (greedy search).' : 'Current order is already the best.';
-    optimiseStatus.textContent = reorderNote ? `${reorderNote} ${verdict}` : verdict;
-    reorderNote = '';
-    optimiseButton.title = 'Reordering would not destroy more models on average.';
-  }
-}
-
-function weaponLabel(weapons: WeaponProfile[], index: number): string {
-  const weapon = weapons[index];
-  return weapon ? `${weapon.models}× ${weapon.name}` : `Weapon ${index + 1}`;
-}
-
-function applyBestOrder(): void {
-  if (!lastOptimise) return;
-  const { bestOrder, beneficial, gain } = lastOptimise;
-  const changed = bestOrder.some((v, i) => v !== i);
-  reorderNote = beneficial ? `Reordered: +${gain.toFixed(2)} models destroyed on average.` : '';
-  if (!changed) return;
-  const rows = state.attacker.rows;
-  rows.splice(0, rows.length, ...reorderCarried(rows, bestOrder));
-  reordering = true;
-  loadoutRows.render();
-  onInputsChanged();
-  reordering = false;
-}
-
-optimiseButton.addEventListener('click', applyBestOrder);
 
 // ---------- Simulation ----------
 

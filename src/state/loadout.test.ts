@@ -10,7 +10,6 @@ import {
   newLoadout,
   reconcileAttacker,
   reconcileDefender,
-  reorderCarried,
   resolveLoadout,
   scaleLoadout,
   selectedDetachments,
@@ -91,12 +90,12 @@ describe('syncLoadout', () => {
     expect(syncLoadout([row('w-bolt', true, 4)], withPowerFist(), 4)).toEqual([row('w-bolt', true, 4), row('w-fist', false, 1), row('w-ccw', false, 4)]);
   });
 
-  it('keeps order, ticks and counts, drops removed weapons and duplicates, appends new weapons', () => {
+  it('follows the unit’s order, keeps ticks and counts, drops removed weapons and duplicates, adds new weapons', () => {
     const rows = [row('w-ccw', true, 2), row('w-gone', true, 1), row('w-bolt', true, 8), row('w-ccw', false, 9)];
     const synced = syncLoadout(rows, unit(), 5);
-    expect(synced).toEqual([row('w-ccw', true, 2), row('w-bolt', true, 8), row('w-pistol', false, 5)]);
+    expect(synced).toEqual([row('w-bolt', true, 8), row('w-pistol', false, 5), row('w-ccw', true, 2)]);
     // Copies: editing the result leaves the input alone.
-    synced[0].count = 3;
+    synced[2].count = 3;
     expect(rows[0].count).toBe(2);
   });
 });
@@ -136,7 +135,7 @@ describe('reconcile', () => {
   it('syncs the attacker’s loadout and moves its army to the unit’s army', () => {
     const sel: AttackerSelection = { armyId: 'cd', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-gone', true, 1)], detachmentIds: [] };
     reconcileAttacker(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-bolt', false, 5), row('w-ccw', false, 5)], detachmentIds: [] });
+    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-bolt', false, 5), row('w-pistol', true, 2), row('w-ccw', false, 5)], detachmentIds: [] });
   });
 
   it('unpicks a deleted unit and keeps the army dropdown on an existing choice', () => {
@@ -241,12 +240,6 @@ describe('the attack', () => {
     expect(defenderOf(unit({ feelNoPain: 6 }), 5, grant(false, 5))).toMatchObject({ stealth: false, feelNoPain: 5 });
     expect(defenderOf(unit({ feelNoPain: 4 }), 5, grant(false, 5)).feelNoPain).toBe(4);
     expect(defenderOf(unit(), 5, grant(false, 5)).feelNoPain).toBe(5);
-  });
-
-  it('reorderCarried moves the carried rows between their own slots and leaves the others in place', () => {
-    const all = [row('a', true, 1), row('b', false, 1), row('c', true, 1), row('d', true, 1), row('e', false, 1)];
-    expect(reorderCarried(all, [2, 0, 1]).map((r) => r.weaponId)).toEqual(['d', 'b', 'a', 'c', 'e']);
-    expect(reorderCarried(all, [0, 1, 2]).map((r) => r.weaponId)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });
 

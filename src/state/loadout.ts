@@ -25,20 +25,15 @@ export function newLoadout(unit: Unit, models: number): LoadoutRow[] {
 }
 
 /**
- * `rows` matched to the unit's current weapons: rows keep their order, ticks and counts; rows of
- * weapons the unit no longer has (and duplicate rows) are dropped; weapons without a row are
- * appended as in newLoadout (for a unit of `models` models).
+ * `rows` matched to the unit's current weapons, in the unit's order (the firing order): rows keep
+ * their ticks and counts; rows of weapons the unit no longer has (and duplicate rows) are dropped;
+ * weapons without a row get one as in newLoadout (for a unit of `models` models).
  */
 export function syncLoadout(rows: readonly LoadoutRow[], unit: Unit, models: number): LoadoutRow[] {
-  const ids = new Set(unit.weapons.map((w) => w.id));
-  const kept: LoadoutRow[] = [];
-  for (const row of rows) {
-    if (!ids.has(row.weaponId)) continue;
-    ids.delete(row.weaponId);
-    kept.push({ ...row });
-  }
-  const added = unit.weapons.filter((w) => ids.has(w.id)).map((w) => ({ weaponId: w.id, carried: false, count: weaponCount(w, models) }));
-  return [...kept, ...added];
+  return unit.weapons.map((w) => {
+    const row = rows.find((r) => r.weaponId === w.id);
+    return row ? { ...row } : { weaponId: w.id, carried: false, count: weaponCount(w, models) };
+  });
 }
 
 /**
@@ -208,16 +203,4 @@ export function defenderOf(unit: Unit, models: number, granted?: CoreAbilityGran
     stealth: unit.stealth || (granted?.stealth.length ?? 0) > 0,
     feelNoPain: ruleFnp === null ? unit.feelNoPain : unit.feelNoPain === null ? ruleFnp : Math.min(unit.feelNoPain, ruleFnp),
   };
-}
-
-/**
- * Apply a new firing order of the carried rows (`order` holds indices into the carried rows, as
- * the optimiser returns them). The carried rows move between the slots they already hold; rows
- * that aren't carried stay where they are.
- */
-export function reorderCarried(rows: readonly LoadoutRow[], order: readonly number[]): LoadoutRow[] {
-  const carried = rows.filter((r) => r.carried);
-  const reordered = order.map((i) => carried[i]);
-  let next = 0;
-  return rows.map((r) => (r.carried ? reordered[next++] : r));
 }

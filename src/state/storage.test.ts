@@ -43,8 +43,8 @@ function v5(overrides: Record<string, unknown> = {}) {
       armyId: 'sm',
       unitId: 'u1',
       rows: [
-        { weaponId: 'w-las', carried: true, count: 1 },
         { weaponId: 'w-bolt', carried: true, count: 9 },
+        { weaponId: 'w-las', carried: true, count: 1 },
       ],
     },
     defender: { armyId: 'sm', unitId: 'u1', models: 10 },
@@ -189,7 +189,7 @@ describe('loadState', () => {
 });
 
 describe('attacker and defender on load', () => {
-  it('matches the loadout to the unit: drops stale, duplicate and malformed rows, appends missing weapons', () => {
+  it('matches the loadout to the unit: drops stale, duplicate and malformed rows, adds missing weapons, follows the unit’s order', () => {
     const state = load(
       v5({
         units: [intercessors({ weapons: [bolt(), las(), { ...bolt(), id: 'w-new', name: 'New gun' }] })],
@@ -208,8 +208,8 @@ describe('attacker and defender on load', () => {
       }),
     );
     expect(state.attacker.rows).toEqual([
-      { weaponId: 'w-las', carried: true, count: 1 },
       { weaponId: 'w-bolt', carried: false, count: 5 },
+      { weaponId: 'w-las', carried: true, count: 1 },
       { weaponId: 'w-new', carried: false, count: 5 },
     ]);
   });

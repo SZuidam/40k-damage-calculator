@@ -5,7 +5,7 @@ import { statChips, type ChipDefender, type ChipDefense } from './statChips';
 import { validateLoadoutRow } from './validation';
 
 export interface LoadoutRowsOptions {
-  /** A row was ticked, its count changed, or it moved. */
+  /** A row was ticked or its count changed. */
   onChange: () => void;
   /** The attacking unit, whose weapons the rows refer to (undefined: no unit picked). */
   unit: () => Unit | undefined;
@@ -29,8 +29,8 @@ export interface LoadoutRowsOptions {
 
 /**
  * The attacking unit's weapons on the main page, one row each: a checkbox for whether the unit
- * carries it, how many it carries (Count), the weapon's stat chips and ↑ ↓ to change the firing
- * order. Only carried rows fire; they are numbered in firing order. Edits mutate
+ * carries it, how many it carries (Count) and the weapon's stat chips, in the unit's order. Only
+ * carried rows fire, top to bottom; they are numbered in firing order. Edits mutate
  * `selection.rows` in place; after the caller replaces the rows (another unit), call render().
  */
 export class LoadoutRows {
@@ -55,9 +55,9 @@ export class LoadoutRows {
     const rows = this.selection.rows;
     this.updaters = [];
     const items = unit
-      ? rows.flatMap((row, i) => {
+      ? rows.flatMap((row) => {
           const weapon = unit.weapons.find((w) => w.id === row.weaponId);
-          return weapon ? [this.row(row, weapon, i)] : [];
+          return weapon ? [this.row(row, weapon)] : [];
         })
       : [];
     this.list.replaceChildren(...items);
@@ -72,29 +72,15 @@ export class LoadoutRows {
     for (const update of this.updaters) update();
   }
 
-  private move(index: number, delta: number, focusClass: string): void {
-    const rows = this.selection.rows;
-    const target = index + delta;
-    if (target < 0 || target >= rows.length) return;
-    const [row] = rows.splice(index, 1);
-    rows.splice(target, 0, row);
-    this.render();
-    const item = this.list.children[target];
-    const button = item?.querySelector<HTMLButtonElement>(`.${focusClass}`);
-    (button && !button.disabled ? button : item?.querySelector<HTMLButtonElement>('button:not([disabled])'))?.focus();
-    this.options.onChange();
-  }
-
   /** The firing number of `row` (1-based among the carried rows), or null when it isn't carried. */
   private firingNumber(row: LoadoutRow): number | null {
     if (!row.carried) return null;
     return this.selection.rows.filter((r) => r.carried).indexOf(row) + 1;
   }
 
-  private row(row: LoadoutRow, weapon: StoredWeapon, index: number): HTMLLIElement {
+  private row(row: LoadoutRow, weapon: StoredWeapon): HTMLLIElement {
     const id = (name: string) => `loadout-${weapon.id}-${name}`;
     const name = weapon.name;
-    const last = this.selection.rows.length - 1;
 
     const carried = h('input', { id: id('carried'), type: 'checkbox', class: 'row-carried', checked: row.carried });
     const count = h('input', { id: id('count'), class: 'row-count', type: 'number', inputmode: 'numeric', min: 1, max: 50, value: row.count, 'aria-label': `Number of ${name} carried` });
@@ -134,13 +120,8 @@ export class LoadoutRows {
       this.options.onChange();
     });
 
-    const up = h('button', { type: 'button', class: 'icon-button move-up', 'aria-label': `Move ${name} up`, title: 'Move up', disabled: index === 0 }, '↑');
-    const down = h('button', { type: 'button', class: 'icon-button move-down', 'aria-label': `Move ${name} down`, title: 'Move down', disabled: index === last }, '↓');
-    up.addEventListener('click', () => this.move(index, -1, 'move-up'));
-    down.addEventListener('click', () => this.move(index, 1, 'move-down'));
-
     // A two-toned pill: the equip cell (checkbox and firing number) on the left, then the weapon on
-    // two lines: count × name with its abilities and the order buttons, and below it the stat chips.
+    // two lines: count × name with its abilities, and below it the stat chips.
     li.append(
       h('label', { class: 'row-equip', title: 'Equip' }, carried, h('span', { class: 'visually-hidden' }, 'Equip '), number),
       h(
@@ -152,7 +133,6 @@ export class LoadoutRows {
           count,
           h('span', { class: 'row-times', 'aria-hidden': 'true' }, '×'),
           h('div', { class: 'row-title' }, h('label', { class: 'row-name', for: carried.id }, name), abilities),
-          h('div', { class: 'row-actions' }, up, down),
         ),
         chips,
         errors,

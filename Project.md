@@ -10,7 +10,7 @@ A single-page browser app. You enter one or more attacking weapon profiles and a
 
 - **Vite 8 + vanilla TypeScript 7**, no UI framework. **Vitest 5** for the engine tests.
 - `npm run dev`: dev server
-- `npm test`: Vitest, run once (514 tests, about 7 s)
+- `npm test`: Vitest, run once (530 tests, about 10 s)
 - `npm run test:watch`: Vitest in watch mode
 - `npm run build`: `tsc --noEmit` + `vite build` to `dist/`
 - `tsconfig.json` uses strict mode, `verbatimModuleSyntax` and `noUnusedLocals/Parameters`. Use `import type` for types.
@@ -30,9 +30,9 @@ Bump once per branch or pull request, not once per commit: if the branch already
 ## Layout
 
 ```
-index.html              static shell: sticky app bar (☰), attacker panel (unit picker host, conditions, loadout host, Optimise order), defender panel (unit picker host, defender host), run bar, results section
+index.html              static shell: sticky app bar (☰), attacker panel (unit picker host, conditions, loadout host), defender panel (unit picker host, defender host), run bar, results section
 src/
-  main.ts               app state, wiring of the main page (attacker and defender pickers, loadout rows, defender panel, Optimise order), the drawer and its tabs (Armies · Units · Keywords · Settings), optimiser debounce, simulate button
+  main.ts               app state, wiring of the main page (attacker and defender pickers, loadout rows, defender panel), the drawer and its tabs (Armies · Units · Keywords · Settings), simulate button
   style.css             design tokens on :root, dark mode, app bar, drawer + tabs, ⋯ menus, unit pickers, rows (container queries), chart, dialog styles
   globals.d.ts          declares __APP_VERSION__ (injected from package.json by vite.config.ts)
   types.ts              WeaponStats, WeaponAbilities (+ copyAbilities), AttackConditions (+ noConditions), ANTI_KEYWORDS / DEFENDER_KEYWORDS / KEYWORD_NAMES, StoredWeapon, LoadoutRow, AttackerSelection, DefenderSelection, WeaponProfile (engine input), DefenderProfile, Detachment, Army, UnitStats, Unit, results
@@ -43,13 +43,12 @@ src/
     simulate.ts         Monte Carlo simulate(weapons, defender, iterations, rng), atLeast()
     exact.ts            exact Markov-chain expectation (weaponKernel, applyWeapon, exactResult)
     breakdown.ts        breakdown(): every step's exact expectation per weapon as you'd work it out by hand (re-rolls as first + rerolled × first, Sustained / Lethal / Devastating split out), plus the exact damage applied and models destroyed per weapon
-    optimise.ts         optimiseOrder(): exhaustive for 7 or fewer weapons, greedy above that
     testFixtures.ts     shared weapon and defender fixtures for tests
     *.test.ts           tests next to each module
   state/                pure, DOM-free, unit-tested
     ids.ts              uid()
     storage.ts          loadState / saveState (key damage-calculator:v5), v4 → v5 (fromV4: armies, units, conditions, iterations), shape checks (incl. toArmy / toDetachment / toUnit / toLoadoutRow), defaults (the example army and unit)
-    loadout.ts          the main page's picks: newLoadout, syncLoadout, armyOf, unitsOfArmy, armyChoices, defaultArmyId, reconcileAttacker / reconcileDefender (incl. the ticked detachments), selectedDetachments, carriedWeapons, resolveLoadout (engine input), defenderOf (with the core abilities rules grant), reorderCarried
+    loadout.ts          the main page's picks: newLoadout, syncLoadout, armyOf, unitsOfArmy, armyChoices, defaultArmyId, reconcileAttacker / reconcileDefender (incl. the ticked detachments), selectedDetachments, carriedWeapons, resolveLoadout (engine input), defenderOf (with the core abilities rules grant)
     abilities.ts        ability labels, "Add ability…" choices, withAbilityValue, withAntiValue / withoutAnti, parseAntiValue, sameAbilities
     presets.ts          pickStats, sameCombatStats, sameDefender, byName, statsSummary, statLine
     units.ts            armies and units: newUnit, copyUnit, sameUnit, isNameTaken, unitSummary, groupUnits, unitsInArmy, deleteArmy; newArmy, copyArmy, sameArmy, armySummary, newDetachment, copyDetachment, sameDetachment, detachmentSummary
@@ -74,7 +73,7 @@ src/
     statChips.ts        statChips(): read-only stat chips + ability text (Blast / Rapid Fire / Melta bonuses, active Anti / condition outlines) for the rows
     unitPicker.ts       UnitPicker class: the Army, Detachments and Unit fields of the attacker and the defender
     detachmentPicker.ts DetachmentPicker class: dropdown-style button + popover of checkboxes, one per detachment of the side's army (hidden without detachments)
-    loadoutRows.ts      LoadoutRows class: the attacking unit's weapons (firing number, Count, checkbox + name, chips, ↑ ↓), refreshStats()
+    loadoutRows.ts      LoadoutRows class: the attacking unit's weapons (firing number, Count, checkbox + name, chips), refreshStats()
     attackerModels.ts   renderAttackerModels() → { field, hint, render() }: the attacker's Models at the end of its picker row, with the "+1 leader" line
     defenderPanel.ts    renderDefenderPanel() → { render() }: Models plus the defending unit's read-only stat chips (FNP and Stealth as granted by its rules too) and keywords
     armiesPanel.ts      ArmiesPanel class (Armies tab): armies by name with ✎ / ✕, army editor on a draft (name, army rules, detachments), detachment modal
@@ -114,7 +113,7 @@ src/
 - **Stealth** (core ability of a unit, `DefenderProfile.stealth`; from the unit's own field or a defensive rule effect *Gain Stealth*, see session 27): the unit always has the benefit of cover, which (as the user defined it) gives attacks against it **-1 to hit**. Only **ranged** weapons get it (cover only matters against ranged attacks; decided by Claude). It is summed with the attacker's hit modifiers and capped at -1 / +1 (`rules.hitModifier(weapon, defender)`, `stealthPenalty`), so a +1 to hit cancels it. Critical hits stay on the unmodified roll; a Torrent weapon makes no hit roll, so Stealth does nothing to it.
 - **Feel No Pain X+** (core ability of a unit, `DefenderProfile.feelNoPain`, X 2–6; from the unit's own field or a defensive rule effect *Gain Feel No Pain X+*, see session 27; only one Feel No Pain can be used, so with several sources the **best** (lowest X) counts): every wound the defender would lose (each point of a damage roll after Melta and re-rolls, and each mortal wound) is rolled for, and on X+ it is not lost. Rolling for every point of a damage roll and then losing the excess gives the same result as rolling one by one until the model dies, so the simulation rolls them all (`rollFeelNoPain`). The exact engine **thins** binomially (`rules.thin`): the damage PMF becomes the wounds lost, an unsaved wound that loses nothing doesn't change the state, so the per-attack unsaved distribution is thinned by P(at least 1 wound lost) and the kernel's damage PMF is conditioned on at least 1 (`exact.afterFeelNoPain`); the mortal wounds per success are thinned by (X − 1)/6. Every kernel step still removes at least 1 wound, so the cap logic holds. The breakdown and calculation get an **FNP** line (`damage × (X − 1)/6`) between Damage (or Mortal) and Applied. X is offered as 2+ to 6+ (a 1+ would make the unit immune).
 - When every defending model is destroyed, damage stops being applied. Hits, wounds and unsaved wounds are still counted, so the per-step stats show the weapon's full output.
-- **Weapon order:** weapons resolve top to bottom. The user can reorder the rows on the main page, and the "Optimise order" button under them can reorder them for the user.
+- **Weapon order:** weapons resolve top to bottom, in the unit's weapon order (the order they were added in the Units tab). The rows can't be reordered on the main page and there is no order optimiser any more (removed in session 30).
 
 ## Inputs
 
@@ -135,23 +134,17 @@ src/
   - The defender is a Markov chain over (modelsLeft, woundsLeftOnCurrent), plus an absorbing "all destroyed" state. The state vector's index 0 is "all destroyed", and index `1 + (m-1)·W + (w-1)` is the state (m, w).
   - For each weapon, the number of unsaved wounds K has an exact distribution: the per-attack unsaved-wound PMF (`rules.unsavedDistribution`, which covers Lethal / Sustained / Devastating) summed over the random number of attacks. Values at or above models × W are lumped into the last entry (the unit is gone either way), which keeps the kernel at most 401 entries long.
   - The state after a weapon is Σ P(K=k)·T^k(state). The loop stops early once all probability is in the "destroyed" state or k ≥ models×W.
-  - The results are noise-free, so the optimiser uses them, and the tests use them as an oracle for the simulation.
-- **optimise.ts:**
-  - Builds each weapon kernel once, then searches the permutations depth-first. Orders with the same prefix share the state computed for that prefix.
-  - Score: expected models destroyed, with expected damage applied as the tie-break.
-  - `beneficial` is true when the best order beats the current one by more than 0.01 expected models.
-  - Worst case is about 250 ms for 7 weapons into 20×W6. The UI runs it with a 200 ms debounce whenever inputs change.
+  - The results are noise-free: the breakdown uses them, and the tests use them as an oracle for the simulation.
 
 ## Key finding: order is irrelevant for exactly two weapons
 
-The kill count of a sequence of damage rolls (with excess damage lost) stays the same when the sequence is reversed. Damage rolls within a weapon are independent and identically distributed, so E[kills(A then B)] = E[kills(B then A)]. **With two weapons, order never changes expected kills.** It only changes the damage left on a partly wounded model. With **three or more weapons, order does matter**. Example fixture: bolt rifles → lascannon → heavy bolter into 5×W3 (T4 Sv3) gives 0.95 kills, and lascannon → bolt rifles → heavy bolter gives 1.07 (+0.12). A list and its reverse always give the same expected kills. The tests rely on all of this, so don't "fix" the optimiser to flag two-weapon lists.
+The kill count of a sequence of damage rolls (with excess damage lost) stays the same when the sequence is reversed. Damage rolls within a weapon are independent and identically distributed, so E[kills(A then B)] = E[kills(B then A)]. **With two weapons, order never changes expected kills.** It only changes the damage left on a partly wounded model. With **three or more weapons, order does matter**. Example fixture: bolt rifles → lascannon → heavy bolter into 5×W3 (T4 Sv3) gives 0.95 kills, and lascannon → bolt rifles → heavy bolter gives 1.07 (+0.12). A list and its reverse always give the same expected kills. The exact engine's tests still rely on this. (The order optimiser that used it was removed in session 30.)
 
 ## UI behaviour
 
-- Edits mutate the state objects in place and call `onInputsChanged()`. That function saves to `localStorage` (key `damage-calculator:v5`), refreshes the rows' chips and validation, enables or disables Simulate (the run status says why it is disabled), marks old results as stale, refreshes the profile and defender preset bars (their dirty state can change) and schedules the optimiser. Library changes call `onLibraryChanged()` instead (save, refresh the Add weapon… select and the Weapons tab): rows hold copies, so nothing else changes. State arrays (`library`, `rows`, `profiles`, `defenderPresets`) are always mutated in place (`splice`), because the views hold references to them; loading a profile splices copies into `state.rows` and calls `profileRows.render()`.
+- Edits mutate the state objects in place and call `onInputsChanged()`. That function saves to `localStorage` (key `damage-calculator:v5`), refreshes the rows' chips and validation, enables or disables Simulate (the run status says why it is disabled), marks old results as stale and refreshes the profile and defender preset bars (their dirty state can change). Library changes call `onLibraryChanged()` instead (save, refresh the Add weapon… select and the Weapons tab): rows hold copies, so nothing else changes. State arrays (`library`, `rows`, `profiles`, `defenderPresets`) are always mutated in place (`splice`), because the views hold references to them; loading a profile splices copies into `state.rows` and calls `profileRows.render()`.
 - All pop-ups are native `<dialog>`s through `ui/modal.ts` (Esc and backdrop click cancel, nested dialogs stack), and so is the configuration drawer (`ui/drawer.ts`). Don't use `window.confirm`/`prompt`: they block browser automation.
 - Invalid fields get `aria-invalid` and an error line under their row. Simulate is disabled until every field is valid.
-- **Optimise order** (main page, under the rows) is disabled with fewer than two weapons or while inputs are invalid. It gets the amber `.is-recommended` style and a badge (`+0.12 models`) when it would help. The status line explains the result, and the tooltip lists the best order. Clicking it applies `bestOrder`. When the gain is below the threshold, it only moves weapons if that applies more damage without changing kills.
 - **Results:**
   - A headline average kills figure, plus stat tiles for damage applied, unsaved wounds and P(unit wiped out).
   - The "Average per step" table (one row per weapon plus a Total row).
@@ -374,7 +367,7 @@ The kill count of a sequence of damage rolls (with excess damage lost) stays the
 - Picking an attacking unit starts every weapon **unticked with Count 5** (`DEFAULT_WEAPON_COUNT`; user: 5 is the usual base unit size). Switching to another unit resets the loadout; picking a unit again later starts fresh too. Changing the army unpicks the unit unless it belongs to that army.
 - The defender's Models starts at 5 (`DEFAULT_UNIT_MODELS`) and stays when another unit is picked. The models × wounds ≤ 400 error now sits on **models** (`validateDefender`), the only field the page edits.
 - Only carried rows are validated (`validateLoadoutRow(count, weapon)`: Count 1–50 plus the weapon's errors on one line), numbered and fired. Unticked rows stay in the list, muted, with their count kept and still editable.
-- ↑ ↓ move rows among all rows. **Optimise order** works on the carried weapons; `reorderCarried` moves them between the slots they already hold, so unticked rows stay put.
+- The rows follow the unit's weapon order (`syncLoadout` sorts them on load and after Units tab edits); there are no ↑ ↓ buttons.
 - Edits in the Units tab call `onUnitsChanged()`: reconcile both sides, re-render pickers, rows and defender, then `onInputsChanged()`.
 - Simulate blocked reasons, in order: "Create units under ☰ → Units to simulate." / "Pick an attacking unit to simulate." / "Give the attacking unit weapons under ☰ → Units to simulate." / "Tick the weapons the attacking unit carries to simulate." / "Fix the highlighted weapons to simulate." / "Pick a defending unit to simulate." / "Fix the defender to simulate." / iterations.
 
@@ -558,6 +551,16 @@ The kill count of a sequence of damage rolls (with excess damage lost) stays the
 **Storage / share:** key and `SHARE_VERSION` unchanged. `toUnit` drops `conditions` and `unitKeywords` from a unit's own abilities (`asOwnAbility`, also on import), so no hidden filters are left. `normalise` switches on the toggles of abilities that applied without one before (`alwaysOnAbilityIds`: saved with `toggle: false`, or older `situations` without a named one), so saved setups keep their results; saves since then have no `toggle` field, so a toggle switched off stays off. Imported abilities start switched off (toggles are page state).
 
 **Verification:** `npm test` 532/532 (updated for the toggle on every ability; new: unit abilities dropping their unit keyword / condition filters on load while army rules keep them, and the toggle migration incl. a second save not switching them back on). `npm run build` is clean. Checked in Chrome (dev server on its own port, seeded state cleared afterwards): an old save with an always-on army rule (*Charged*), a by-hand army rule and a unit ability with *Charged*, *Melee* and *Infantry* filters loaded with the always-on ones switched on and the unit ability reduced to *Melee*; the Abilities line shows four toggle pills; the unit's Edit ability modal shows only Weapons and Target under When, the army rule's modal Units, Needs (half range / charged), Weapons and Target; no bottom hint; no console errors. Phone width and light mode were not checked.
+
+## Order optimiser removed (session 30, 2026-12-01, branch `ability-modal-tweaks`)
+
+**What (user feedback):** "Optimise order" was convoluted and unnecessary: in a game a player throws every weapon into the target they want destroyed, so the order rarely matters to them. The **Optimise order** button (with its badge and status line) and the **↑ ↓** buttons on the loadout rows are gone. Weapons fire in the unit's weapon order. Version **1.2.0** (the branch's first bump; it also carries the toggle-only ability editor and default wargear).
+
+**Code:** removed `engine/optimise.ts` and its tests, `reorderCarried`, the optimiser section of `main.ts` (debounce, state, `applyBestOrder`), `LoadoutRows.move` and the row's ↑ ↓ buttons, `#optimise` / `#optimise-badge` / `#optimise-status` and `.attacker-actions` in `index.html`, and the `.attacker-actions`, `.optimise*`, `#optimise.is-recommended` and `.badge` CSS. `exact.ts` stays (breakdown and tests use it). `syncLoadout` now returns the rows in the unit's weapon order (it kept the saved order before), so saves with hand-reordered rows load in the unit's order.
+
+**Storage / share:** key and `SHARE_VERSION` unchanged.
+
+**Verification:** `npm test` 530/530 (the 9 optimiser tests and the `reorderCarried` test removed; `syncLoadout`, `reconcileAttacker` and storage load tests updated for the unit's order). `npm run build` is clean.
 
 ## Housekeeping
 
