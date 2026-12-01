@@ -34,6 +34,8 @@ export function renderDefenderPanel(
   const errors = h('p', { class: 'row-errors', id: 'def-errors', 'aria-live': 'polite' });
 
   const render = () => {
+    // A pick sets the size: show it, but never overwrite what the user is typing.
+    if (document.activeElement !== models && !Object.is(numberValue(models), selection.models)) models.value = String(selection.models);
     const u = unit();
     if (!u) {
       stats.replaceChildren(h('span', { class: 'chips-empty' }, 'Pick a unit to see its stats.'));

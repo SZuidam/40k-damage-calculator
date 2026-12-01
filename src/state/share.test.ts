@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { noAbilities, type StoredWeapon, type Unit, type UnitAbility } from '../types';
 import { SHARE_FORMAT, SHARE_VERSION, applyImport, buildShareFile, parseShareText, planImport, sameUnitContent, serializeShareFile, uniqueName, type ShareData, type ShareState } from './share';
 
-const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() });
-const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() });
-const blade = (): StoredWeapon => ({ id: 'w-blade', name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: { ...noAbilities(), lethalHits: true, anti: { infantry: 4 } } });
+const bolt = (): StoredWeapon => ({ id: 'w-bolt', name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities(), defaultWargear: true });
+const pistol = (): StoredWeapon => ({ id: 'w-pistol', name: 'Bolt pistol', type: 'ranged', attacks: '1', skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities(), defaultWargear: true });
+const blade = (): StoredWeapon => ({ id: 'w-blade', name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: { ...noAbilities(), lethalHits: true, anti: { infantry: 4 } }, defaultWargear: true });
 
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
@@ -58,7 +58,7 @@ describe('buildShareFile', () => {
       ['Test dummy', null],
     ]);
     expect(JSON.stringify(exported)).not.toContain('"id"');
-    expect(exported.units[0].weapons[0]).toEqual({ name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: blade().abilities });
+    expect(exported.units[0].weapons[0]).toEqual({ name: 'Hellblade', type: 'ranged', attacks: '2', skill: 3, strength: 5, ap: -2, damage: '2', abilities: blade().abilities, defaultWargear: true });
   });
 
   it('exports a unit whose army is gone as "No army"', () => {
@@ -74,6 +74,18 @@ describe('parseShareText', () => {
     expect(data.units).toHaveLength(3);
     expect(data.units[1]).toMatchObject({ name: 'Bloodletters', army: 'Chaos Daemons', save: 7, invuln: 5, wounds: 1, keywords: ['infantry'] });
     expect(data.units[1].weapons[0].abilities).toEqual(blade().abilities);
+  });
+
+  it('round trips default wargear, and reads older files without it as default', () => {
+    const source = sourceState();
+    source.units[0] = unit({ weapons: [bolt(), { ...pistol(), defaultWargear: false }] });
+    expect(roundTrip(source).units[0].weapons.map((w) => w.defaultWargear)).toEqual([true, false]);
+    const exported = buildShareFile(sourceState(), ['u1']);
+    const old = JSON.parse(serializeShareFile(exported)) as { units: { weapons: Record<string, unknown>[] }[] };
+    for (const w of old.units[0].weapons) delete w.defaultWargear;
+    const parsed = parseShareText(JSON.stringify(old));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(parsed.data.units[0].weapons.map((w) => w.defaultWargear)).toEqual([true, true]);
   });
 
   it('round trips the core abilities, and reads older files without them', () => {
@@ -151,6 +163,7 @@ describe('planImport', () => {
     expect(sameUnitContent(a, unit({ id: 'x', name: 'Other', armyId: null }))).toBe(true);
     expect(sameUnitContent(a, unit({ weapons: [{ ...bolt(), name: 'Bolter' }, pistol()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ weapons: [{ ...bolt(), ap: -2 }, pistol()] }))).toBe(false);
+    expect(sameUnitContent(a, unit({ weapons: [bolt(), { ...pistol(), defaultWargear: false }] }))).toBe(false);
     expect(sameUnitContent(a, unit({ weapons: [pistol(), bolt()] }))).toBe(false);
     expect(sameUnitContent(a, unit({ keywords: [] }))).toBe(false);
     expect(sameUnitContent(a, unit({ stealth: true }))).toBe(false);
@@ -273,8 +286,8 @@ describe('uniqueName', () => {
 });
 
 describe('abilities and army rules', () => {
-  const oath = (): UnitAbility => ({ id: 'a-oath', name: 'Oath', description: '', appliesTo: 'unit', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] });
-  const shock = (): UnitAbility => ({ id: 'a-shock', name: 'Shock Assault', description: 'Charge!', appliesTo: 'unit', when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] });
+  const oath = (): UnitAbility => ({ id: 'a-oath', name: 'Oath', description: '', appliesTo: 'unit', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] });
+  const shock = (): UnitAbility => ({ id: 'a-shock', name: 'Shock Assault', description: 'Charge!', appliesTo: 'unit', when: { conditions: [], weaponType: 'melee', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }] });
   const content = ({ id: _, ...rest }: UnitAbility) => rest;
 
   const withAbilities = (): ShareState => {
@@ -301,7 +314,7 @@ describe('abilities and army rules', () => {
 
   it('round trips rules that grant Stealth or Feel No Pain, and drops a Feel No Pain outside 2+ to 6+', () => {
     const state = withAbilities();
-    const cover = { ...oath(), id: 'a-cover', name: 'Cover', when: { ...oath().when, toggle: false }, effects: [{ kind: 'stealth' as const }, { kind: 'feelNoPain' as const, on: 5 }] };
+    const cover = { ...oath(), id: 'a-cover', name: 'Cover', when: oath().when, effects: [{ kind: 'stealth' as const }, { kind: 'feelNoPain' as const, on: 5 }] };
     state.armies[0].abilities = [cover];
     const data = roundTrip(state);
     expect(data.armies[0].abilities).toEqual([content(cover)]);
@@ -353,7 +366,7 @@ describe('detachments in files', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'roll', roll: 'hit', amount }],
   });
   const withDetachments = (): ShareState => {
@@ -458,7 +471,7 @@ describe('keywords of the user’s own in files', () => {
     name: 'Gravis strike',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: ['k-gravis', 'vehicle'] },
+    when: { conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: ['k-gravis', 'vehicle'] },
     effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
   });
   const withKeywords = (): ShareState => {
@@ -468,7 +481,8 @@ describe('keywords of the user’s own in files', () => {
       { id: 'k-term', name: 'Terminator' },
     ];
     state.units[0].customKeywords = ['k-term', 'k-gravis'];
-    state.units[0].abilities = [gravisRule()];
+    // A unit's own ability has no unit keyword filter: only the target keyword.
+    state.units[0].abilities = [{ ...gravisRule(), when: { ...gravisRule().when, unitKeywords: [] } }];
     state.armies[0].detachments = [{ id: 'd-gladius', name: 'Gladius', abilities: [gravisRule()] }];
     return state;
   };
@@ -476,7 +490,7 @@ describe('keywords of the user’s own in files', () => {
   it('writes custom keywords by name and built-in ones by key', () => {
     const exported = buildShareFile(withKeywords(), ['u1', 'u2']);
     expect(exported.units[0].customKeywords).toEqual(['Gravis', 'Terminator']);
-    expect(exported.units[0].abilities[0].when).toMatchObject({ unitKeywords: ['Gravis', 'vehicle'], targetKeyword: 'Terminator' });
+    expect(exported.units[0].abilities[0].when).toMatchObject({ unitKeywords: [], targetKeyword: 'Terminator' });
     expect(exported.armies[0].detachments?.[0].abilities[0].when.unitKeywords).toEqual(['Gravis', 'vehicle']);
     // Units without keywords of their own leave the field out.
     expect('customKeywords' in exported.units[1]).toBe(false);
@@ -492,7 +506,7 @@ describe('keywords of the user’s own in files', () => {
     const [gravis, terminator] = target.keywords!;
     const unit = target.units[0];
     expect(unit.customKeywords).toEqual([gravis.id, terminator.id]);
-    expect(unit.abilities[0].when).toMatchObject({ unitKeywords: [gravis.id, 'vehicle'], targetKeyword: terminator.id });
+    expect(unit.abilities[0].when).toMatchObject({ unitKeywords: [], targetKeyword: terminator.id });
     expect(target.armies[0].detachments[0].abilities[0].when.unitKeywords).toEqual([gravis.id, 'vehicle']);
   });
 
@@ -504,7 +518,7 @@ describe('keywords of the user’s own in files', () => {
     expect(summary.keywords).toBe(1);
     expect(target.keywords.map((k) => k.name)).toEqual(['GRAVIS', 'Terminator']);
     expect(target.units[0].customKeywords[0]).toBe('mine');
-    expect(target.units[0].abilities[0].when.unitKeywords).toEqual(['mine', 'vehicle']);
+    expect(target.armies[0].detachments[0].abilities[0].when.unitKeywords).toEqual(['mine', 'vehicle']);
   });
 
   it('compares units by keyword name, whatever the ids', () => {
@@ -517,7 +531,7 @@ describe('keywords of the user’s own in files', () => {
       { id: 'x2', name: 'Terminator' },
     ];
     other.units[0].customKeywords = ['x1', 'x2'];
-    other.units[0].abilities[0].when = { ...other.units[0].abilities[0].when, unitKeywords: ['x1', 'vehicle'], targetKeyword: 'x2' };
+    other.units[0].abilities[0].when = { ...other.units[0].abilities[0].when, targetKeyword: 'x2' };
     expect(planImport(data, other)[0].status).toBe('duplicate');
     // A keyword fewer is a change.
     other.units[0].customKeywords = ['x1'];

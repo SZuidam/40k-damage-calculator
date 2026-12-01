@@ -3,7 +3,7 @@ import { abilitiesSummary, sameAbilities } from './abilities';
 
 /** Copy only the WeaponStats fields (drops `id` and anything else). The abilities are copied too. */
 export function pickStats(w: WeaponStats): WeaponStats {
-  return { name: w.name, type: w.type, attacks: w.attacks, skill: w.skill, strength: w.strength, ap: w.ap, damage: w.damage, abilities: copyAbilities(w.abilities) };
+  return { name: w.name, type: w.type, attacks: w.attacks, skill: w.skill, strength: w.strength, ap: w.ap, damage: w.damage, abilities: copyAbilities(w.abilities), defaultWargear: w.defaultWargear };
 }
 
 /**

@@ -1,33 +1,57 @@
-import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderProfile, type DefenderSelection, type KeywordRef, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
+import { noModifiers, type Army, type AttackConditions, type Detachment, type AttackerSelection, type DamageRerollThresholds, type DefenderKeyword, type DefenderProfile, type DefenderSelection, type KeywordRef, type LoadoutRow, type StoredWeapon, type Unit, type UnitAbility, type WeaponProfile } from '../types';
 import { keywordRefs } from './keywords';
 import { byName, pickStats } from './presets';
 import { applyAbilities, applyDefensiveAbilities, canLead, isActive, type AbilityContext, type CoreAbilityGrant } from './unitAbilities';
 
-/** How many of a weapon a unit carries when it is first picked: units usually start at 5 models. */
-export const DEFAULT_WEAPON_COUNT = 5;
-/** The size of the defending unit until the user changes it. */
+/** The size of a unit that isn't a Vehicle, Monster or Character until the user changes it. */
 export const DEFAULT_UNIT_MODELS = 5;
 
-/** A fresh loadout for `unit`: every weapon, in the unit's order, not carried, DEFAULT_WEAPON_COUNT each. */
-export function newLoadout(unit: Unit): LoadoutRow[] {
-  return unit.weapons.map((w) => ({ weaponId: w.id, carried: false, count: DEFAULT_WEAPON_COUNT }));
+/** The keywords of units that start as a single model. */
+const SINGLE_MODEL_KEYWORDS: readonly DefenderKeyword[] = ['vehicle', 'monster', 'character'];
+
+/** The size a unit starts at when it is picked: 1 for a Vehicle, Monster or Character, else DEFAULT_UNIT_MODELS. */
+export function startingModels(unit: Pick<Unit, 'keywords'>): number {
+  return unit.keywords.some((k) => SINGLE_MODEL_KEYWORDS.includes(k)) ? 1 : DEFAULT_UNIT_MODELS;
+}
+
+/** How many of `weapon` a unit of `models` models carries: all of them for default wargear, else 1. */
+export function weaponCount(weapon: StoredWeapon, models: number): number {
+  return weapon.defaultWargear ? models : 1;
 }
 
 /**
- * `rows` matched to the unit's current weapons: rows keep their order, ticks and counts; rows of
- * weapons the unit no longer has (and duplicate rows) are dropped; weapons without a row are
- * appended as in newLoadout.
+ * The unit's weapons in firing order: the ranged weapons first, then the melee weapons, each in the
+ * unit's order. The main page lists them the same way, in a Ranged and a Melee group.
  */
-export function syncLoadout(rows: readonly LoadoutRow[], unit: Unit): LoadoutRow[] {
-  const ids = new Set(unit.weapons.map((w) => w.id));
-  const kept: LoadoutRow[] = [];
+export function firingOrder(unit: Pick<Unit, 'weapons'>): StoredWeapon[] {
+  return [...unit.weapons.filter((w) => w.type !== 'melee'), ...unit.weapons.filter((w) => w.type === 'melee')];
+}
+
+/** A fresh loadout for `unit` of `models` models: every weapon, in firing order, not carried, weaponCount each. */
+export function newLoadout(unit: Unit, models: number): LoadoutRow[] {
+  return firingOrder(unit).map((w) => ({ weaponId: w.id, carried: false, count: weaponCount(w, models) }));
+}
+
+/**
+ * `rows` matched to the unit's current weapons, in firing order (see firingOrder): rows keep their
+ * ticks and counts; rows of weapons the unit no longer has (and duplicate rows) are dropped;
+ * weapons without a row get one as in newLoadout (for a unit of `models` models).
+ */
+export function syncLoadout(rows: readonly LoadoutRow[], unit: Unit, models: number): LoadoutRow[] {
+  return firingOrder(unit).map((w) => {
+    const row = rows.find((r) => r.weaponId === w.id);
+    return row ? { ...row } : { weaponId: w.id, carried: false, count: weaponCount(w, models) };
+  });
+}
+
+/**
+ * The unit's size changed to `models`, in place: every row of a default-wargear weapon gets that
+ * count (overwriting a hand-typed one); the other rows keep theirs.
+ */
+export function scaleLoadout(rows: LoadoutRow[], unit: Unit, models: number): void {
   for (const row of rows) {
-    if (!ids.has(row.weaponId)) continue;
-    ids.delete(row.weaponId);
-    kept.push({ ...row });
+    if (unit.weapons.find((w) => w.id === row.weaponId)?.defaultWargear) row.count = models;
   }
-  const added = unit.weapons.filter((w) => ids.has(w.id)).map((w) => ({ weaponId: w.id, carried: false, count: DEFAULT_WEAPON_COUNT }));
-  return [...kept, ...added];
 }
 
 /** The army a unit is listed under: its army when that exists, else null ("No army"). */
@@ -94,7 +118,7 @@ export function reconcileAttacker(sel: AttackerSelection, armies: readonly Army[
   const unit = units.find((u) => u.id === sel.unitId);
   if (unit) {
     sel.armyId = armyOf(unit, armies);
-    sel.rows = syncLoadout(sel.rows, unit);
+    sel.rows = syncLoadout(sel.rows, unit, sel.models);
     if (!leaderChoices(unit, armies, units).some((u) => u.id === sel.leaderId)) sel.leaderId = null;
   } else {
     sel.unitId = null;
@@ -187,16 +211,4 @@ export function defenderOf(unit: Unit, models: number, granted?: CoreAbilityGran
     stealth: unit.stealth || (granted?.stealth.length ?? 0) > 0,
     feelNoPain: ruleFnp === null ? unit.feelNoPain : unit.feelNoPain === null ? ruleFnp : Math.min(unit.feelNoPain, ruleFnp),
   };
-}
-
-/**
- * Apply a new firing order of the carried rows (`order` holds indices into the carried rows, as
- * the optimiser returns them). The carried rows move between the slots they already hold; rows
- * that aren't carried stay where they are.
- */
-export function reorderCarried(rows: readonly LoadoutRow[], order: readonly number[]): LoadoutRow[] {
-  const carried = rows.filter((r) => r.carried);
-  const reordered = order.map((i) => carried[i]);
-  let next = 0;
-  return rows.map((r) => (r.carried ? reordered[next++] : r));
 }

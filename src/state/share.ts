@@ -16,8 +16,9 @@ export const SHARE_FORMAT = 'damage-calculator-share';
  * which units replaced; those files are refused with an explanation. Weapon types, unit
  * abilities and army rules (`armies`), banner links (`banner`), detachments (`armies[].detachments`)
  * and the user's own keywords (`units[].customKeywords`, and custom keywords in ability conditions,
- * all by name) were added to version 3 later; files without them load with ranged weapons, no
- * abilities, no banner, no detachments and no custom keywords.
+ * all by name) and default wargear (`weapons[].defaultWargear`) were added to version 3 later;
+ * files without them load with ranged weapons, no abilities, no banner, no detachments, no custom
+ * keywords and every weapon as default wargear.
  */
 export const SHARE_VERSION = 3;
 /** Refuse pasted text or files above this many characters. */
@@ -280,7 +281,7 @@ const stats = (u: UnitStats): UnitStats => ({
 type UnitContent = UnitStats & { customKeywords?: readonly string[]; weapons: WeaponStats[]; abilities: readonly AbilityContent[] };
 
 /**
- * Same stat line, keywords (built-in, and custom by name), weapons (names and combat stats, in
+ * Same stat line, keywords (built-in, and custom by name), weapons (names, default wargear and combat stats, in
  * order) and abilities (in order); names, ids and army don't count. Both sides must name their
  * custom keywords the same way (see canonicalUnit and savedContent).
  */
@@ -289,7 +290,7 @@ export function sameUnitContent(a: UnitContent, b: UnitContent): boolean {
     sameDefender({ ...stats(a), models: 0 }, { ...stats(b), models: 0 }) &&
     sameSet(a.customKeywords ?? [], b.customKeywords ?? []) &&
     a.weapons.length === b.weapons.length &&
-    a.weapons.every((w, i) => w.name === b.weapons[i].name && sameCombatStats(w, b.weapons[i])) &&
+    a.weapons.every((w, i) => w.name === b.weapons[i].name && w.defaultWargear === b.weapons[i].defaultWargear && sameCombatStats(w, b.weapons[i])) &&
     a.abilities.length === b.abilities.length &&
     a.abilities.every((x, i) => sameAbilityContent(x, b.abilities[i]))
   );

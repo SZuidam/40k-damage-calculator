@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { noAbilities, type AbilityEffect, type Army, type Unit, type UnitAbility, type WeaponStats } from '../types';
 import { abilityValueError, antiValueError, detachmentError, keywordNameError, validateAbilities, validateAbility, validateArmy, validateAttackerModels, validateLoadoutRow, validateUnit, validateWeaponStats } from './validation';
 
-const stats: WeaponStats = { name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities() };
+const stats: WeaponStats = { name: 'Bolt rifle', type: 'ranged', attacks: '2', skill: 3, strength: 4, ap: -1, damage: '1', abilities: noAbilities(), defaultWargear: true };
 
 describe('validateWeaponStats', () => {
   it('accepts a valid profile', () => {
@@ -16,7 +16,7 @@ describe('validateWeaponStats', () => {
 
   it('flags each invalid stat', () => {
     const abilities = { ...noAbilities(), sustainedHits: 'D7' };
-    const errors = validateWeaponStats({ name: 'X', type: 'ranged', attacks: '', skill: 7, strength: 31, ap: 1, damage: '2D', abilities });
+    const errors = validateWeaponStats({ name: 'X', type: 'ranged', attacks: '', skill: 7, strength: 31, ap: 1, damage: '2D', abilities, defaultWargear: true });
     expect(Object.keys(errors).sort()).toEqual(['abilities', 'ap', 'attacks', 'damage', 'skill', 'strength']);
   });
 
@@ -149,7 +149,7 @@ describe('validateAbility', () => {
     name: 'Shock Assault',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }],
     ...overrides,
   });
@@ -231,7 +231,7 @@ describe('validateArmy', () => {
     name,
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
     effects,
   });
   const army = (overrides: Partial<Army> = {}): Army => ({
@@ -280,7 +280,7 @@ describe('keywords', () => {
     name: 'Gravis strike',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
+    when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [], ...when },
     effects: [{ kind: 'roll', roll: 'hit', amount: 1 }],
   });
 

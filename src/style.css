@@ -292,6 +292,36 @@ select[aria-invalid='true'] {
   display: none;
 }
 
+/* The divider that starts the ranged and the melee weapons: a short rule, the kind, then a rule to the end. */
+.weapon-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.weapon-group::before,
+.weapon-group::after {
+  content: '';
+  border-top: 1px solid var(--border);
+}
+
+.weapon-group::before {
+  flex: 0 0 12px;
+}
+
+.weapon-group::after {
+  flex: 1;
+}
+
+.weapon-group:not(:first-child) {
+  margin-top: 6px;
+}
+
 .stat-chips {
   display: flex;
   flex-wrap: wrap;
@@ -325,15 +355,6 @@ select[aria-invalid='true'] {
 .chip-bonus {
   color: var(--accent);
   font-weight: 700;
-}
-
-/* "Melee" in front of the stat chips of a melee weapon. */
-.chip-tag {
-  color: var(--text-secondary);
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .chips-empty {
@@ -392,7 +413,7 @@ select[aria-invalid='true'] {
 
 /*
  * A two-toned pill per weapon: a darker equip cell (checkbox and firing number) and the weapon
- * itself on two fixed lines, count × name with its abilities and the order buttons, then the
+ * itself on two fixed lines, count × name with its abilities, then the
  * stat chips. Equipped weapons get an accent outline around the whole pill.
  */
 .weapon-row {
@@ -486,7 +507,7 @@ select[aria-invalid='true'] {
   cursor: pointer;
 }
 
-/* Name and abilities; long abilities wrap under the name, the order buttons stay on the right. */
+/* Name and abilities; long abilities wrap under the name. */
 .row-title {
   display: flex;
   flex: 1 1 0;
@@ -565,20 +586,6 @@ select[aria-invalid='true'] {
     min-width: 0;
     padding: 2px 5px;
   }
-}
-
-/* "Optimise order" with its status under the rows. */
-.attacker-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-start;
-  justify-content: space-between;
-  margin-top: 12px;
-}
-
-.attacker-actions .optimise {
-  flex: 1 1 240px;
 }
 
 /* ---------- Preset bars ---------- */
@@ -948,36 +955,12 @@ select[aria-invalid='true'] {
   gap: 6px;
 }
 
-.attack-ability {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-1);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: help;
-}
-
-.attack-ability.is-active {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-  color: var(--text-primary);
-}
-
-.attack-ability.is-waiting {
-  color: var(--text-muted);
-  border-style: dashed;
-}
-
 .attack-ability-reason {
   font-size: 0.72rem;
   font-weight: 500;
 }
 
-/* An ability switched on by hand: a toggle pill with its name, like the conditions. */
+/* An ability: a toggle pill with its name, like the conditions. */
 .attack-ability-toggle .toggle-pill > span {
   gap: 6px;
 }
@@ -1175,36 +1158,6 @@ select[aria-invalid='true'] {
   flex: 0 1 160px;
 }
 
-.optimise {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  max-width: 100%;
-}
-
-.optimise-status {
-  margin: 0;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  text-align: right;
-}
-
-#optimise.is-recommended {
-  background: var(--highlight-bg);
-  border-color: var(--highlight-border);
-  color: var(--highlight);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--highlight-border) 25%, transparent);
-}
-
-.badge {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--highlight-border);
-  color: #1a1100;
-  font-size: 0.75rem;
-  font-variant-numeric: tabular-nums;
-}
 
 /* ---------- Run bar ---------- */
 

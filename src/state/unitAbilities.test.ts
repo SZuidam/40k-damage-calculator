@@ -36,7 +36,7 @@ const ability = (name: string, effects: AbilityEffect[], overrides: Partial<Unit
   name,
   description: '',
   appliesTo: 'unit',
-  when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
+  when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] },
   effects,
   ...overrides,
 });
@@ -60,7 +60,7 @@ const unit = (overrides: Partial<Unit> = {}): Unit => ({
 
 const ctx = (overrides: Partial<AbilityContext> = {}): AbilityContext => ({ conditions: noConditions(), toggles: [], keywords: ['infantry'], ...overrides });
 
-const shockAssault = ability('Shock Assault', [{ kind: 'stat', stat: 'attacks', amount: 1 }], { when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
+const shockAssault = ability('Shock Assault', [{ kind: 'stat', stat: 'attacks', amount: 1 }], { when: { conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
 
 describe('addToDice', () => {
   it('folds +X into the constant of a dice expression', () => {
@@ -74,37 +74,43 @@ describe('addToDice', () => {
 
 describe('isActive', () => {
   it('needs its toggle and every condition on, the weapon type and the target keyword', () => {
-    expect(isActive(shockAssault, 'melee', ctx())).toBe(false);
-    expect(isActive(shockAssault, 'melee', ctx({ conditions: { halfRange: false, charged: true } }))).toBe(true);
-    expect(isActive(shockAssault, 'ranged', ctx({ conditions: { halfRange: false, charged: true } }))).toBe(false);
+    const shockOn = ['a-Shock Assault'];
+    expect(isActive(shockAssault, 'melee', ctx({ toggles: shockOn }))).toBe(false);
+    expect(isActive(shockAssault, 'melee', ctx({ conditions: { halfRange: false, charged: true } }))).toBe(false);
+    expect(isActive(shockAssault, 'melee', ctx({ toggles: shockOn, conditions: { halfRange: false, charged: true } }))).toBe(true);
+    expect(isActive(shockAssault, 'ranged', ctx({ toggles: shockOn, conditions: { halfRange: false, charged: true } }))).toBe(false);
 
-    const ingress = ability('Ingress', [{ kind: 'roll', roll: 'hit', amount: 1 }], { when: { toggle: true, conditions: ['halfRange'], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    const ingress = ability('Ingress', [{ kind: 'roll', roll: 'hit', amount: 1 }], { when: { conditions: ['halfRange'], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
     const halfRange = { halfRange: true, charged: false };
     expect(isActive(ingress, 'ranged', ctx({ toggles: ['a-Ingress'] }))).toBe(false);
     expect(isActive(ingress, 'ranged', ctx({ conditions: halfRange }))).toBe(false);
     expect(isActive(ingress, 'ranged', ctx({ toggles: ['other'], conditions: halfRange }))).toBe(false);
     expect(isActive(ingress, 'ranged', ctx({ toggles: ['a-Ingress'], conditions: halfRange }))).toBe(true);
 
-    const monsterHunter = ability('Monster hunter', [{ kind: 'roll', roll: 'wound', amount: 1 }], { when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
-    expect(isActive(monsterHunter, 'ranged', ctx())).toBe(false);
-    expect(isActive(monsterHunter, 'ranged', ctx({ keywords: ['monster'] }))).toBe(true);
-    expect(isActive(monsterHunter, 'ranged', ctx({ keywords: null }))).toBe(false);
+    const monsterHunter = ability('Monster hunter', [{ kind: 'roll', roll: 'wound', amount: 1 }], { when: { conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
+    const hunterOn = ['a-Monster hunter'];
+    expect(isActive(monsterHunter, 'ranged', ctx({ toggles: hunterOn }))).toBe(false);
+    expect(isActive(monsterHunter, 'ranged', ctx({ toggles: hunterOn, keywords: ['monster'] }))).toBe(true);
+    expect(isActive(monsterHunter, 'ranged', ctx({ keywords: ['monster'] }))).toBe(false);
+    expect(isActive(monsterHunter, 'ranged', ctx({ toggles: hunterOn, keywords: null }))).toBe(false);
   });
 
   it('says what is still needed', () => {
     const needs = abilityNeeds(shockAssault, 'ranged', ctx());
-    expect(needs).toEqual({ toggle: false, conditions: ['charged'], weaponType: true, targetKeyword: false });
+    expect(needs).toEqual({ toggle: true, conditions: ['charged'], weaponType: true, targetKeyword: false });
+    expect(abilityNeeds(shockAssault, 'ranged', ctx({ toggles: ['a-Shock Assault'] })).toggle).toBe(false);
     expect(abilityNeeds(shockAssault, null, ctx()).weaponType).toBe(false);
-    const oath = ability('Oath', [], { when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    const oath = ability('Oath', [], { when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
     expect(abilityNeeds(oath, null, ctx()).toggle).toBe(true);
     expect(abilityNeeds(oath, null, ctx({ toggles: ['a-Oath'] })).toggle).toBe(false);
   });
 
   it('filters sourced abilities per weapon type', () => {
     const list = [{ ability: shockAssault }, { ability: ability('Always', [{ kind: 'stat', stat: 'strength', amount: 1 }]) }];
-    const charged = ctx({ conditions: { halfRange: false, charged: true } });
+    const charged = ctx({ conditions: { halfRange: false, charged: true }, toggles: ['a-Shock Assault', 'a-Always'] });
     expect(activeFor(list, 'melee', charged)).toHaveLength(2);
     expect(activeFor(list, 'ranged', charged).map((a) => a.ability.name)).toEqual(['Always']);
+    expect(activeFor(list, 'ranged', { ...charged, toggles: ['a-Shock Assault'] })).toEqual([]);
   });
 });
 
@@ -127,11 +133,13 @@ describe('abilitiesFor', () => {
 });
 
 describe('pruneToggles', () => {
-  it('keeps only the ids of abilities that are switched on by hand', () => {
-    const toggled = ability('Oath', [], { when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+  it('keeps only the ids of abilities that still exist', () => {
+    const oath = ability('Oath', []);
     const toggles = ['gone', 'a-Oath', 'a-Shock Assault'];
-    pruneToggles(toggles, [toggled, shockAssault]);
-    expect(toggles).toEqual(['a-Oath']);
+    pruneToggles(toggles, [oath, shockAssault]);
+    expect(toggles).toEqual(['a-Oath', 'a-Shock Assault']);
+    pruneToggles(toggles, [shockAssault]);
+    expect(toggles).toEqual(['a-Shock Assault']);
   });
 });
 
@@ -255,7 +263,7 @@ describe('applyAbilities', () => {
 
 describe('copies, comparison and summaries', () => {
   it('copies deeply and compares content without ids', () => {
-    const a = ability('Grant', [{ kind: 'grant', abilities: { ...noAbilities(), anti: { vehicle: 4 } } }], { when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    const a = ability('Grant', [{ kind: 'grant', abilities: { ...noAbilities(), anti: { vehicle: 4 } } }], { when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
     const b = copyAbility(a);
     expect(b).toEqual(a);
     if (b.effects[0].kind === 'grant') b.effects[0].abilities.anti.vehicle = 3;
@@ -263,7 +271,6 @@ describe('copies, comparison and summaries', () => {
     expect(sameAbilityContent(a, b)).toBe(false);
     const renumbered: UnitAbility = { ...copyAbility(a), id: 'other' };
     expect(sameAbilityContent(a, renumbered)).toBe(true);
-    expect(sameAbilityContent(a, { ...copyAbility(a), when: { ...a.when, toggle: false } })).toBe(false);
     expect(sameAbilityContent(a, { ...copyAbility(a), when: { ...a.when, conditions: ['charged'] } })).toBe(false);
   });
 
@@ -281,21 +288,21 @@ describe('copies, comparison and summaries', () => {
             { kind: 'reroll', roll: 'wound', which: 'failed' },
             { kind: 'grant', abilities: { ...noAbilities(), lethalHits: true, sustainedHits: '1' } },
           ],
-          { when: { toggle: true, conditions: ['halfRange'], weaponType: 'ranged', targetKeyword: 'monster', unitKeywords: [] } },
+          { when: { conditions: ['halfRange'], weaponType: 'ranged', targetKeyword: 'monster', unitKeywords: [] } },
         ),
       ),
-    ).toBe('Toggled · Half range · Ranged · vs Monster: Improve AP by 1, -1 to wound, Critical wounds on 5+, Re-roll failed wounds, Gain Lethal Hits, Sustained Hits 1');
+    ).toBe('Half range · Ranged · vs Monster: Improve AP by 1, -1 to wound, Critical wounds on 5+, Re-roll failed wounds, Gain Lethal Hits, Sustained Hits 1');
   });
 });
 
 describe('mortal wounds', () => {
-  const hammer = ability('Hammer of Wrath', [{ kind: 'mortalWounds', on: 4, perSuccess: '1' }], { when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
-  const charged = ctx({ conditions: { halfRange: false, charged: true } });
+  const hammer = ability('Hammer of Wrath', [{ kind: 'mortalWounds', on: 4, perSuccess: '1' }], { when: { conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
+  const charged = ctx({ conditions: { halfRange: false, charged: true }, toggles: ['a-Hammer of Wrath'] });
 
   it('gives one source per effect of an active ability, with the dice to roll', () => {
     expect(mortalWoundSources([hammer], charged, 11)).toEqual([{ id: 'a-Hammer of Wrath:0', name: 'Hammer of Wrath', dice: 11, on: 4, perSuccess: '1' }]);
     const two = ability('Two', [{ kind: 'mortalWounds', on: 5, perSuccess: 'd3' }, { kind: 'stat', stat: 'attacks', amount: 1 }, { kind: 'mortalWounds', on: 6, perSuccess: '2' }]);
-    expect(mortalWoundSources([two], ctx(), 5).map((s) => [s.id, s.on, s.perSuccess])).toEqual([
+    expect(mortalWoundSources([two], ctx({ toggles: ['a-Two'] }), 5).map((s) => [s.id, s.on, s.perSuccess])).toEqual([
       ['a-Two:0', 5, 'D3'],
       ['a-Two:2', 6, '2'],
     ]);
@@ -303,8 +310,10 @@ describe('mortal wounds', () => {
 
   it('respects the toggle, the conditions and the target keyword, but not the weapon type', () => {
     expect(mortalWoundSources([hammer], ctx(), 10)).toEqual([]);
+    expect(mortalWoundSources([hammer], { ...charged, toggles: [] }, 10)).toEqual([]);
+    expect(mortalWoundSources([hammer], { ...charged, conditions: noConditions() }, 10)).toEqual([]);
     expect(mortalWoundSources([hammer], charged, 10)).toHaveLength(1);
-    const toggled = ability('Toggled', [{ kind: 'mortalWounds', on: 4, perSuccess: '1' }], { when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
+    const toggled = ability('Toggled', [{ kind: 'mortalWounds', on: 4, perSuccess: '1' }], { when: { conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
     expect(mortalWoundSources([toggled], ctx({ keywords: ['monster'] }), 10)).toEqual([]);
     expect(mortalWoundSources([toggled], ctx({ toggles: ['a-Toggled'] }), 10)).toEqual([]);
     expect(mortalWoundSources([toggled], ctx({ toggles: ['a-Toggled'], keywords: ['monster'] }), 10)).toHaveLength(1);
@@ -417,37 +426,39 @@ describe('core abilities from rules', () => {
   });
 
   it('grants Stealth from a ticked detachment, whatever the weapon type', () => {
-    const meleeOnly = ability('Odd', [{ kind: 'stealth' }], { when: { toggle: false, conditions: [], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
-    const granted = grantedCoreAbilities(sourced(stealthy, meleeOnly), ctx());
+    const meleeOnly = ability('Odd', [{ kind: 'stealth' }], { when: { conditions: [], weaponType: 'melee', targetKeyword: null, unitKeywords: [] } });
+    const granted = grantedCoreAbilities(sourced(stealthy, meleeOnly), ctx({ toggles: [stealthy.id, meleeOnly.id] }));
     expect(granted.stealth.map((s) => s.ability.name)).toEqual(['Shadowmark', 'Odd']);
     expect(granted.feelNoPain).toBeNull();
     expect(grantedCoreAbilities([], ctx())).toEqual({ stealth: [], feelNoPain: null });
   });
 
   it('only for units with the rule’s keyword', () => {
-    const gravisOnly = ability('Gravis stealth', [{ kind: 'stealth' }], { when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: ['k-gravis'] } });
+    const gravisOnly = ability('Gravis stealth', [{ kind: 'stealth' }], { when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: ['k-gravis'] } });
     const det: Detachment = { id: 'd', name: 'D', abilities: [gravisOnly] };
     expect(defensiveAbilitiesFor(unit(), army, [det])).toEqual([]);
-    expect(grantedCoreAbilities(defensiveAbilitiesFor(unit({ customKeywords: ['k-gravis'] }), army, [det]), ctx()).stealth).toHaveLength(1);
+    expect(grantedCoreAbilities(defensiveAbilitiesFor(unit({ customKeywords: ['k-gravis'] }), army, [det]), ctx({ toggles: [gravisOnly.id] })).stealth).toHaveLength(1);
   });
 
   it('needs the toggle, the built-in conditions and the attacker keyword', () => {
-    const toggled = ability('Toggled', [{ kind: 'stealth' }], { when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    const toggled = ability('Toggled', [{ kind: 'stealth' }], { when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
     expect(grantedCoreAbilities(sourced(toggled), ctx()).stealth).toEqual([]);
     expect(grantedCoreAbilities(sourced(toggled), ctx({ toggles: ['a-Toggled'] })).stealth).toHaveLength(1);
-    const charged = fnp('Charged', 4, { when: { toggle: false, conditions: ['charged'], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
-    expect(grantedCoreAbilities(sourced(charged), ctx()).feelNoPain).toBeNull();
-    expect(grantedCoreAbilities(sourced(charged), ctx({ conditions: { halfRange: false, charged: true } })).feelNoPain?.on).toBe(4);
-    const vsMonster = fnp('Vs monster', 4, { when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
-    expect(grantedCoreAbilities(sourced(vsMonster), ctx()).feelNoPain).toBeNull();
-    expect(grantedCoreAbilities(sourced(vsMonster), ctx({ keywords: ['monster'] })).feelNoPain?.on).toBe(4);
+    const charged = fnp('Charged', 4, { when: { conditions: ['charged'], weaponType: 'any', targetKeyword: null, unitKeywords: [] } });
+    expect(grantedCoreAbilities(sourced(charged), ctx({ toggles: [charged.id] })).feelNoPain).toBeNull();
+    expect(grantedCoreAbilities(sourced(charged), ctx({ toggles: [charged.id], conditions: { halfRange: false, charged: true } })).feelNoPain?.on).toBe(4);
+    const vsMonster = fnp('Vs monster', 4, { when: { conditions: [], weaponType: 'any', targetKeyword: 'monster', unitKeywords: [] } });
+    expect(grantedCoreAbilities(sourced(vsMonster), ctx({ toggles: [vsMonster.id] })).feelNoPain).toBeNull();
+    expect(grantedCoreAbilities(sourced(vsMonster), ctx({ toggles: [vsMonster.id], keywords: ['monster'] })).feelNoPain?.on).toBe(4);
   });
 
   it('keeps the best Feel No Pain, the first source on a tie, and skips invalid ones', () => {
     const [six, four, otherFour, bad] = sourced(fnp('Six', 6), fnp('Four', 4), fnp('Other four', 4), fnp('Bad', 1));
-    const granted = grantedCoreAbilities([six, bad, four, otherFour], ctx());
+    const allOn = ctx({ toggles: [six, bad, four, otherFour].map((a) => a.ability.id) });
+    const granted = grantedCoreAbilities([six, bad, four, otherFour], allOn);
     expect(granted.feelNoPain).toEqual({ on: 4, from: four });
-    expect(grantedCoreAbilities(sourced(fnp('Seven', 7), fnp('Half', 4.5)), ctx()).feelNoPain).toBeNull();
+    const invalid = sourced(fnp('Seven', 7), fnp('Half', 4.5));
+    expect(grantedCoreAbilities(invalid, ctx({ toggles: invalid.map((a) => a.ability.id) })).feelNoPain).toBeNull();
   });
 
   it('summarises the effects', () => {
@@ -491,7 +502,7 @@ describe('detachment rules', () => {
 
 describe('unit keywords', () => {
   const gravisOnly = (name: string, effects: AbilityEffect[], overrides: Partial<UnitAbility> = {}) =>
-    ability(name, effects, { ...overrides, when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: ['k-gravis', 'k-term'] } });
+    ability(name, effects, { ...overrides, when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: ['k-gravis', 'k-term'] } });
   const plusHit = gravisOnly('Gravis strike', [{ kind: 'roll', roll: 'hit', amount: 1 }]);
   const hide = gravisOnly('Gravis hide', [{ kind: 'woundPenalty', strongerOnly: false }]);
   const army: Army = { id: 'sm', name: 'Space Marines', abilities: [], detachments: [] };
@@ -522,10 +533,11 @@ describe('unit keywords', () => {
   });
 
   it('applies a custom target keyword against a target that has it', () => {
-    const hunter = ability('Terminator hunter', [{ kind: 'roll', roll: 'wound', amount: 1 }], { when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: [] } });
-    expect(isActive(hunter, 'ranged', ctx({ keywords: ['infantry', 'k-term'] }))).toBe(true);
-    expect(isActive(hunter, 'ranged', ctx({ keywords: ['infantry', 'k-gravis'] }))).toBe(false);
-    expect(isActive(hunter, 'ranged', ctx({ keywords: null }))).toBe(false);
+    const hunter = ability('Terminator hunter', [{ kind: 'roll', roll: 'wound', amount: 1 }], { when: { conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: [] } });
+    const toggles = [hunter.id];
+    expect(isActive(hunter, 'ranged', ctx({ toggles, keywords: ['infantry', 'k-term'] }))).toBe(true);
+    expect(isActive(hunter, 'ranged', ctx({ toggles, keywords: ['infantry', 'k-gravis'] }))).toBe(false);
+    expect(isActive(hunter, 'ranged', ctx({ toggles, keywords: null }))).toBe(false);
   });
 
   it('copies and compares unit keywords', () => {
@@ -539,7 +551,7 @@ describe('unit keywords', () => {
 
   it('summarises the units and a custom target with the keyword names', () => {
     expect(abilitySummary(plusHit, names)).toBe('Gravis or Terminator units: +1 to hit');
-    const melee = ability('Hunt', [{ kind: 'roll', roll: 'hit', amount: 1 }], { when: { toggle: false, conditions: [], weaponType: 'melee', targetKeyword: 'k-term', unitKeywords: ['k-gravis'] } });
+    const melee = ability('Hunt', [{ kind: 'roll', roll: 'hit', amount: 1 }], { when: { conditions: [], weaponType: 'melee', targetKeyword: 'k-term', unitKeywords: ['k-gravis'] } });
     expect(conditionSummary(melee.when, names)).toBe('Gravis units · Melee · vs Terminator');
     expect(unitKeywordsSummary(['vehicle'])).toBe('Vehicle units');
     // Without names only the built-in keywords are known.

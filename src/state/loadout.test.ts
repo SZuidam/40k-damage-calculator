@@ -7,17 +7,20 @@ import {
   defaultArmyId,
   defenderOf,
   leaderChoices,
+  firingOrder,
   newLoadout,
   reconcileAttacker,
   reconcileDefender,
-  reorderCarried,
   resolveLoadout,
+  scaleLoadout,
   selectedDetachments,
+  startingModels,
   syncLoadout,
   unitsOfArmy,
+  weaponCount,
 } from './loadout';
 
-const weapon = (id: string, name: string, attacks = '1'): StoredWeapon => ({ id, name, type: 'ranged', attacks, skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities() });
+const weapon = (id: string, name: string, attacks = '1'): StoredWeapon => ({ id, name, type: 'ranged', attacks, skill: 3, strength: 4, ap: 0, damage: '1', abilities: noAbilities(), defaultWargear: true });
 
 const unit = (overrides: Partial<Unit> = {}): Unit => ({
   id: 'u1',
@@ -43,20 +46,71 @@ const armies = (): Army[] => [
 
 const row = (weaponId: string, carried: boolean, count: number): LoadoutRow => ({ weaponId, carried, count });
 
+/** The test unit with its pistol as wargear only one model carries. */
+const withPowerFist = () => unit({ weapons: [weapon('w-bolt', 'Bolt rifle', '2'), { ...weapon('w-fist', 'Power fist', '3'), defaultWargear: false }, weapon('w-ccw', 'Close combat weapon', '3')] });
+
+describe('startingModels', () => {
+  it('starts a Vehicle, Monster or Character at 1 model and anything else at 5', () => {
+    expect(startingModels({ keywords: ['infantry'] })).toBe(5);
+    expect(startingModels({ keywords: [] })).toBe(5);
+    expect(startingModels({ keywords: ['vehicle', 'walker'] })).toBe(1);
+    expect(startingModels({ keywords: ['monster'] })).toBe(1);
+    expect(startingModels({ keywords: ['infantry', 'character'] })).toBe(1);
+  });
+});
+
+describe('weaponCount', () => {
+  it('gives default wargear one per model and other wargear 1', () => {
+    expect(weaponCount(weapon('w', 'Bolt rifle'), 7)).toBe(7);
+    expect(weaponCount({ ...weapon('w', 'Power fist'), defaultWargear: false }, 7)).toBe(1);
+  });
+});
+
 describe('newLoadout', () => {
-  it('lists every weapon in the unit’s order, unticked, 5 each', () => {
-    expect(newLoadout(unit())).toEqual([row('w-bolt', false, 5), row('w-pistol', false, 5), row('w-ccw', false, 5)]);
-    expect(newLoadout(unit({ weapons: [] }))).toEqual([]);
+  it('lists every weapon, unticked, one per model', () => {
+    expect(newLoadout(unit(), 5)).toEqual([row('w-bolt', false, 5), row('w-pistol', false, 5), row('w-ccw', false, 5)]);
+    expect(newLoadout(unit(), 1)).toEqual([row('w-bolt', false, 1), row('w-pistol', false, 1), row('w-ccw', false, 1)]);
+    expect(newLoadout(unit({ weapons: [] }), 5)).toEqual([]);
+  });
+
+  it('gives wargear that isn’t default a count of 1', () => {
+    expect(newLoadout(withPowerFist(), 10)).toEqual([row('w-bolt', false, 10), row('w-fist', false, 1), row('w-ccw', false, 10)]);
+  });
+});
+
+describe('firingOrder', () => {
+  const melee = (id: string, name: string): StoredWeapon => ({ ...weapon(id, name), type: 'melee' });
+  const mixed = () => unit({ weapons: [melee('w-fist', 'Power fist'), weapon('w-bolt', 'Bolt rifle'), melee('w-ccw', 'Close combat weapon'), weapon('w-pistol', 'Bolt pistol')] });
+
+  it('puts the ranged weapons before the melee weapons, each in the unit’s order', () => {
+    expect(firingOrder(mixed()).map((w) => w.id)).toEqual(['w-bolt', 'w-pistol', 'w-fist', 'w-ccw']);
+  });
+
+  it('is the order of a new and a synced loadout', () => {
+    expect(newLoadout(mixed(), 5).map((r) => r.weaponId)).toEqual(['w-bolt', 'w-pistol', 'w-fist', 'w-ccw']);
+    expect(syncLoadout([row('w-fist', true, 1), row('w-bolt', true, 5)], mixed(), 5)).toEqual([row('w-bolt', true, 5), row('w-pistol', false, 5), row('w-fist', true, 1), row('w-ccw', false, 5)]);
+  });
+});
+
+describe('scaleLoadout', () => {
+  it('sets every default-wargear row to the new size, overwriting typed counts, and leaves the rest', () => {
+    const rows = [row('w-bolt', true, 7), row('w-fist', true, 2), row('w-ccw', false, 10), row('w-gone', true, 3)];
+    scaleLoadout(rows, withPowerFist(), 6);
+    expect(rows).toEqual([row('w-bolt', true, 6), row('w-fist', true, 2), row('w-ccw', false, 6), row('w-gone', true, 3)]);
   });
 });
 
 describe('syncLoadout', () => {
-  it('keeps order, ticks and counts, drops removed weapons and duplicates, appends new weapons', () => {
+  it('appends new weapons by weaponCount', () => {
+    expect(syncLoadout([row('w-bolt', true, 4)], withPowerFist(), 4)).toEqual([row('w-bolt', true, 4), row('w-fist', false, 1), row('w-ccw', false, 4)]);
+  });
+
+  it('follows the firing order, keeps ticks and counts, drops removed weapons and duplicates, adds new weapons', () => {
     const rows = [row('w-ccw', true, 2), row('w-gone', true, 1), row('w-bolt', true, 8), row('w-ccw', false, 9)];
-    const synced = syncLoadout(rows, unit());
-    expect(synced).toEqual([row('w-ccw', true, 2), row('w-bolt', true, 8), row('w-pistol', false, 5)]);
+    const synced = syncLoadout(rows, unit(), 5);
+    expect(synced).toEqual([row('w-bolt', true, 8), row('w-pistol', false, 5), row('w-ccw', true, 2)]);
     // Copies: editing the result leaves the input alone.
-    synced[0].count = 3;
+    synced[2].count = 3;
     expect(rows[0].count).toBe(2);
   });
 });
@@ -96,7 +150,7 @@ describe('reconcile', () => {
   it('syncs the attacker’s loadout and moves its army to the unit’s army', () => {
     const sel: AttackerSelection = { armyId: 'cd', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-gone', true, 1)], detachmentIds: [] };
     reconcileAttacker(sel, armies(), [unit()]);
-    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-pistol', true, 2), row('w-bolt', false, 5), row('w-ccw', false, 5)], detachmentIds: [] });
+    expect(sel).toEqual({ armyId: 'sm', unitId: 'u1', leaderId: null, models: 5, rows: [row('w-bolt', false, 5), row('w-pistol', true, 2), row('w-ccw', false, 5)], detachmentIds: [] });
   });
 
   it('unpicks a deleted unit and keeps the army dropdown on an existing choice', () => {
@@ -202,12 +256,6 @@ describe('the attack', () => {
     expect(defenderOf(unit({ feelNoPain: 4 }), 5, grant(false, 5)).feelNoPain).toBe(4);
     expect(defenderOf(unit(), 5, grant(false, 5)).feelNoPain).toBe(5);
   });
-
-  it('reorderCarried moves the carried rows between their own slots and leaves the others in place', () => {
-    const all = [row('a', true, 1), row('b', false, 1), row('c', true, 1), row('d', true, 1), row('e', false, 1)];
-    expect(reorderCarried(all, [2, 0, 1]).map((r) => r.weaponId)).toEqual(['d', 'b', 'a', 'c', 'e']);
-    expect(reorderCarried(all, [0, 1, 2]).map((r) => r.weaponId)).toEqual(['a', 'b', 'c', 'd', 'e']);
-  });
 });
 
 describe('abilities in the loadout', () => {
@@ -216,26 +264,27 @@ describe('abilities in the loadout', () => {
     name: 'Shock Assault',
     description: '',
     appliesTo: 'unit',
-    when: { toggle: false, conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
+    when: { conditions: ['charged'], weaponType: 'melee', targetKeyword: null, unitKeywords: [] },
     effects: [{ kind: 'stat', stat: 'attacks', amount: 1 }],
   };
-  const oath: UnitAbility = { ...shock, id: 'a-oath', name: 'Oath', when: { toggle: true, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
+  const oath: UnitAbility = { ...shock, id: 'a-oath', name: 'Oath', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'reroll', roll: 'hit', which: 'failed' }] };
   const squad = () => {
     const u = unit();
     u.weapons[2].type = 'melee';
     return u;
   };
-  const allCarried = (u: Unit) => newLoadout(u).map((r) => ({ ...r, carried: true }));
+  const allCarried = (u: Unit) => newLoadout(u, 5).map((r) => ({ ...r, carried: true }));
 
   it('applies an ability only to the weapons it is active for', () => {
     const u = squad();
     const charged = { halfRange: false, charged: true };
-    const profiles = resolveLoadout(u, allCarried(u), charged, { abilities: [shock], toggles: [], keywords: ['infantry'] });
+    const profiles = resolveLoadout(u, allCarried(u), charged, { abilities: [shock], toggles: ['a-shock'], keywords: ['infantry'] });
     expect(profiles.map((p) => p.attacks)).toEqual(['2', '1', '4']);
-    expect(resolveLoadout(u, allCarried(u), noConditions(), { abilities: [shock], toggles: [], keywords: null }).map((p) => p.attacks)).toEqual(['2', '1', '3']);
+    expect(resolveLoadout(u, allCarried(u), noConditions(), { abilities: [shock], toggles: ['a-shock'], keywords: null }).map((p) => p.attacks)).toEqual(['2', '1', '3']);
+    expect(resolveLoadout(u, allCarried(u), charged, { abilities: [shock], toggles: [], keywords: null }).map((p) => p.attacks)).toEqual(['2', '1', '3']);
   });
 
-  it('applies an ability switched on by hand only while its toggle is on', () => {
+  it('applies an ability only while its toggle is on', () => {
     const u = squad();
     const off = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [oath], toggles: [], keywords: null });
     const on = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [oath], toggles: ['a-oath'], keywords: null });
@@ -247,8 +296,8 @@ describe('abilities in the loadout', () => {
     const u = squad();
     u.weapons[0].damage = 'D3';
     u.weapons[1].damage = 'D6+1';
-    const reroll: UnitAbility = { ...shock, id: 'a-dmg', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'rerollDamage' }] };
-    const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [reroll], toggles: [], keywords: null, damageRerolls: { d3: 3, d6: 5 } });
+    const reroll: UnitAbility = { ...shock, id: 'a-dmg', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'rerollDamage' }] };
+    const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [reroll], toggles: ['a-dmg'], keywords: null, damageRerolls: { d3: 3, d6: 5 } });
     expect(profiles.map((p) => p.modifiers.rerollDamageBelow)).toEqual([3, 5, 0]);
   });
 
@@ -264,30 +313,30 @@ describe('abilities in the loadout', () => {
 
   it('applies an ability whose target keyword is one of the user’s own when the defender has it', () => {
     const u = squad();
-    const hunter: UnitAbility = { ...shock, id: 'a-hunt', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: [] }, effects: [{ kind: 'roll', roll: 'wound', amount: 1 }] };
-    const run = (keywords: string[] | null) => resolveLoadout(u, allCarried(u), noConditions(), { abilities: [hunter], toggles: [], keywords }).map((p) => p.modifiers.wound);
+    const hunter: UnitAbility = { ...shock, id: 'a-hunt', when: { conditions: [], weaponType: 'any', targetKeyword: 'k-term', unitKeywords: [] }, effects: [{ kind: 'roll', roll: 'wound', amount: 1 }] };
+    const run = (keywords: string[] | null) => resolveLoadout(u, allCarried(u), noConditions(), { abilities: [hunter], toggles: ['a-hunt'], keywords }).map((p) => p.modifiers.wound);
     expect(run(['infantry', 'k-term'])).toEqual([1, 1, 1]);
     expect(run(['infantry'])).toEqual([0, 0, 0]);
     expect(run(null)).toEqual([0, 0, 0]);
   });
 
   describe('the defender’s abilities', () => {
-    const ironHide: UnitAbility = { ...shock, id: 'a-hide', name: 'Iron Hide', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'woundPenalty', strongerOnly: true }] };
+    const ironHide: UnitAbility = { ...shock, id: 'a-hide', name: 'Iron Hide', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'woundPenalty', strongerOnly: true }] };
     const strength = (u: Unit, ...values: number[]) => values.forEach((s, i) => (u.weapons[i].strength = s));
     const wound = (profiles: { modifiers: { wound: number } }[]) => profiles.map((p) => p.modifiers.wound);
 
     it('subtracts 1 from the wound roll of the weapons with S above the defender’s T', () => {
       const u = squad();
       strength(u, 5, 4, 3);
-      const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [], toggles: [], keywords: ['infantry'], defense: { abilities: [ironHide], toughness: 4 } });
+      const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [], toggles: ['a-hide'], keywords: ['infantry'], defense: { abilities: [ironHide], toughness: 4 } });
       expect(wound(profiles)).toEqual([-1, 0, 0]);
       expect(wound(resolveLoadout(u, allCarried(u), noConditions(), { abilities: [], toggles: [], keywords: ['infantry'] }))).toEqual([0, 0, 0]);
     });
 
     it('compares the Strength after the attacker’s abilities', () => {
       const u = squad();
-      const strong: UnitAbility = { ...shock, id: 'a-strong', when: { toggle: false, conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'strength', amount: 1 }, { kind: 'roll', roll: 'wound', amount: 1 }] };
-      const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [strong], toggles: [], keywords: ['infantry'], defense: { abilities: [ironHide], toughness: 4 } });
+      const strong: UnitAbility = { ...shock, id: 'a-strong', when: { conditions: [], weaponType: 'any', targetKeyword: null, unitKeywords: [] }, effects: [{ kind: 'stat', stat: 'strength', amount: 1 }, { kind: 'roll', roll: 'wound', amount: 1 }] };
+      const profiles = resolveLoadout(u, allCarried(u), noConditions(), { abilities: [strong], toggles: ['a-strong', 'a-hide'], keywords: ['infantry'], defense: { abilities: [ironHide], toughness: 4 } });
       expect(profiles.map((p) => p.strength)).toEqual([5, 5, 5]);
       // +1 to wound from the attacker and -1 from the defender cancel out.
       expect(wound(profiles)).toEqual([0, 0, 0]);
@@ -297,13 +346,13 @@ describe('abilities in the loadout', () => {
       const u = squad();
       strength(u, 5, 5, 5);
       const defense = (when: Partial<UnitAbility['when']>) => ({ abilities: [{ ...ironHide, when: { ...ironHide.when, ...when } }], toughness: 4 });
-      const run = (when: Partial<UnitAbility['when']>, toggles: string[] = [], conditions = noConditions()) =>
+      const run = (when: Partial<UnitAbility['when']>, toggles: string[] = ['a-hide'], conditions = noConditions()) =>
         wound(resolveLoadout(u, allCarried(u), conditions, { abilities: [], toggles, keywords: ['monster'], defense: defense(when) }));
       expect(run({ weaponType: 'melee' })).toEqual([0, 0, -1]);
-      expect(run({ toggle: true })).toEqual([0, 0, 0]);
-      expect(run({ toggle: true }, ['a-hide'])).toEqual([-1, -1, -1]);
+      expect(run({}, [])).toEqual([0, 0, 0]);
+      expect(run({})).toEqual([-1, -1, -1]);
       expect(run({ conditions: ['charged'] })).toEqual([0, 0, 0]);
-      expect(run({ conditions: ['charged'] }, [], { halfRange: false, charged: true })).toEqual([-1, -1, -1]);
+      expect(run({ conditions: ['charged'] }, undefined, { halfRange: false, charged: true })).toEqual([-1, -1, -1]);
       // "Target" is the attacker for a defending unit: the Intercessors are Infantry, the defender a Monster.
       expect(run({ targetKeyword: 'infantry' })).toEqual([-1, -1, -1]);
       expect(run({ targetKeyword: 'monster' })).toEqual([0, 0, 0]);

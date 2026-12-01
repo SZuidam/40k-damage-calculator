@@ -88,8 +88,6 @@ export function statChips(
     h('span', { class: 'chip', title }, h('span', { class: 'chip-label' }, key === 'skill' && melee ? 'WS' : label), ' ', format ? format(weapon) : String(weapon[key])),
   );
   const [aChip, skillChip, sChip, apChip, dChip] = chips;
-  // A small tag in front of the chips of a melee weapon (ranged is the default and gets none).
-  const tag = melee ? [h('span', { class: 'chip chip-tag', title: 'Melee weapon' }, 'Melee')] : [];
 
   // A: "A 3+1" or "A D6+2D6+4": +X from abilities plus Blast / Cleave / Rapid Fire, in blue.
   const extraAttacks = statAmount(effects, 'attacks');
@@ -153,7 +151,7 @@ export function statChips(
   }
 
   const text = abilityText(weapon, listed, resolved, defender, conditions, applied, penalty);
-  return text ? [...tag, ...chips, text] : [...tag, ...chips];
+  return text ? [...chips, text] : chips;
 }
 
 /**
