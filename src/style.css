@@ -706,10 +706,14 @@ select[aria-invalid='true'] {
 }
 
 /* The picked unit's banner image on either side: faint, behind the panel heading and the
-   pickers only, filling the top of the panel edge to edge and fading out towards the rest. */
+   pickers only, filling the top of the panel edge to edge and fading out towards the rest.
+   The head is its own stacking context (for the banner's z-index: -1), so it needs a z-index
+   of its own to lift the popovers inside it (the Detachments menu) above the positioned
+   toggle pills that follow it in the panel. */
 .unit-head {
   position: relative;
   isolation: isolate;
+  z-index: 1;
 }
 
 .unit-banner {
