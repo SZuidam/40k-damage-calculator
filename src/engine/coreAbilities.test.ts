@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { breakdown } from './breakdown';
 import { exactResult, mortalKernel, weaponKernel } from './exact';
 import { mulberry32 } from './rng';
-import { createAttackContext, feelNoPainFails, hitChance, hitModifier, hitModifiersIgnoredBy, ignoredHitPenalty, rollFeelNoPain, stealthIgnoredBy, stealthPenalty, thin } from './rules';
+import { createAttackContext, feelNoPainFails, hitChance, hitModifier, hitModifiersIgnoredBy, ignoredHitPenalty, ignoresCoverAgainstStealth, rollFeelNoPain, stealthIgnoredBy, stealthPenalty, thin } from './rules';
 import { simulate } from './simulate';
 import { defender, mortal, weapon } from './testFixtures';
 
@@ -46,17 +46,25 @@ describe('Ignores Cover and Ignores hit modifiers', () => {
   const stealthy = defender(10, 4, 3, 2, null, [], { stealth: true });
   const gun = (abilities = {}, hit = 0) => weapon('Gun', 10, '2', 3, 4, 0, '1', abilities, {}, { hit });
 
-  it('Ignores Cover cancels Stealth, keeping the other modifiers', () => {
-    expect(stealthPenalty(gun({ ignoresCover: true }), stealthy)).toBe(0);
-    expect(stealthIgnoredBy(gun({ ignoresCover: true }), stealthy)).toBe('ignoresCover');
+  it("Ignores Cover does not cancel Stealth: its benefit of cover can't be ignored", () => {
+    expect(stealthPenalty(gun({ ignoresCover: true }), stealthy)).toBe(1);
+    expect(stealthIgnoredBy(gun({ ignoresCover: true }), stealthy)).toBeNull();
     expect(stealthIgnoredBy(gun({ ignoresCover: true }), defender(10, 4, 3, 2))).toBeNull();
     expect(stealthIgnoredBy({ ...gun({ ignoresCover: true }), type: 'melee' }, stealthy)).toBeNull();
     expect(stealthIgnoredBy(gun(), stealthy)).toBeNull();
-    expect(hitModifier(gun({ ignoresCover: true }), stealthy)).toBe(0);
-    expect(hitModifier(gun({ ignoresCover: true }, 1), stealthy)).toBe(1);
+    expect(hitModifier(gun({ ignoresCover: true }), stealthy)).toBe(-1);
+    expect(hitModifier(gun({ ignoresCover: true }, 1), stealthy)).toBe(0);
+    // -1 from abilities and -1 from Stealth, capped at -1.
     expect(hitModifier(gun({ ignoresCover: true }, -1), stealthy)).toBe(-1);
     expect(ignoredHitPenalty(gun({ ignoresCover: true }), stealthy)).toBe(0);
-    expect(hitChance(createAttackContext(gun({ ignoresCover: true }), stealthy))).toBeCloseTo(4 / 6, 12);
+    expect(hitChance(createAttackContext(gun({ ignoresCover: true }), stealthy))).toBeCloseTo(3 / 6, 12);
+  });
+
+  it('flags Ignores Cover against Stealth for the notes, for a ranged weapon only', () => {
+    expect(ignoresCoverAgainstStealth(gun({ ignoresCover: true }), stealthy)).toBe(true);
+    expect(ignoresCoverAgainstStealth(gun(), stealthy)).toBe(false);
+    expect(ignoresCoverAgainstStealth({ ...gun({ ignoresCover: true }), type: 'melee' }, stealthy)).toBe(false);
+    expect(ignoresCoverAgainstStealth(gun({ ignoresCover: true }), defender(10, 4, 3, 2))).toBe(false);
   });
 
   it('Ignores hit modifiers drops Stealth and a net penalty from abilities, and keeps a bonus', () => {
@@ -71,8 +79,9 @@ describe('Ignores Cover and Ignores hit modifiers', () => {
     expect(ignoredHitPenalty(ignoring(1), stealthy)).toBe(1);
     expect(ignoredHitPenalty(ignoring(1), defender(10, 4, 3, 2))).toBe(0);
     expect(ignoredHitPenalty(gun({}, -1), stealthy)).toBe(0);
-    // With both, Ignores Cover is named for Stealth.
-    expect(stealthIgnoredBy(gun({ ignoresCover: true, ignoresHitModifiers: true }), stealthy)).toBe('ignoresCover');
+    // With Ignores Cover as well, Ignores hit modifiers is what drops Stealth.
+    expect(stealthIgnoredBy(gun({ ignoresCover: true, ignoresHitModifiers: true }), stealthy)).toBe('ignoresHitModifiers');
+    expect(hitModifier(gun({ ignoresCover: true, ignoresHitModifiers: true }), stealthy)).toBe(0);
     expect(hitChance(createAttackContext(ignoring(-1), stealthy))).toBeCloseTo(4 / 6, 12);
   });
 
@@ -119,13 +128,13 @@ describe('Psychic', () => {
     expect(ignoredHitPenalty(sword, stealthy)).toBe(1);
   });
 
-  it('is named before Ignores hit modifiers, and Ignores Cover before both for Stealth', () => {
+  it('is named before Ignores hit modifiers, and drops Stealth also with Ignores Cover', () => {
     expect(hitModifiersIgnoredBy(psychic(0, { ignoresHitModifiers: true }))).toBe('psychic');
     expect(stealthIgnoredBy(psychic(0, { ignoresHitModifiers: true }), stealthy)).toBe('psychic');
     expect(ignoredHitPenalty(psychic(-1, { ignoresHitModifiers: true }), stealthy)).toBe(2);
-    expect(stealthIgnoredBy(psychic(0, { ignoresCover: true }), stealthy)).toBe('ignoresCover');
-    // Ignores Cover cancels Stealth, so Psychic only ignores the -1 from abilities.
-    expect(ignoredHitPenalty(psychic(-1, { ignoresCover: true }), stealthy)).toBe(1);
+    expect(stealthIgnoredBy(psychic(0, { ignoresCover: true }), stealthy)).toBe('psychic');
+    // Ignores Cover doesn't cancel Stealth, so Psychic ignores both its -1 and the -1 from abilities.
+    expect(ignoredHitPenalty(psychic(-1, { ignoresCover: true }), stealthy)).toBe(2);
   });
 
   it('matches between the simulation and the exact engine and shows in the breakdown', () => {

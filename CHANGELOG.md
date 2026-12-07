@@ -3,6 +3,9 @@
 <!-- One "## <version> · <YYYY-MM-DD>" heading per release, newest first.
      Under it: bullet points (- …), **bold**, *italic*. Shown under ☰ → Changelog. -->
 
+## 1.5.0 · 2026-12-07
+- Rules update: the benefit of cover from **Stealth** can no longer be ignored, so **Ignores Cover** no longer removes Stealth's -1 to hit. *Psychic* and *Ignores hit modifiers* still ignore it.
+
 ## 1.4.0 · 2026-12-07
 - **Changelog**: a new link next to the version at the bottom of the configuration drawer shows what changed in each release.
 - Fixed: the **Detachments** menu on the main page could be hidden behind the *Charged this turn* toggle and the defender's keywords.

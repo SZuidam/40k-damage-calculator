@@ -89,7 +89,7 @@ const DESCRIPTIONS = {
   lance: 'Adds 1 to the wound roll if the bearer charged this turn.',
   twinLinked: 'A failed wound roll is re-rolled once.',
   torrent: 'Every attack hits automatically: no hit roll is made, so the weapon has no BS / WS and scores no critical hits.',
-  ignoresCover: 'The target does not get the benefit of cover against these attacks, so its Stealth gives no -1 to hit.',
+  ignoresCover: 'The target does not get the benefit of cover against these attacks. The benefit of cover from Stealth can’t be ignored, so Stealth still gives -1 to hit.',
   ignoresHitModifiers: 'Ignores any or all modifiers to the hit roll: penalties (like Stealth or -1 to hit) are ignored, bonuses still count.',
   psychic: 'A psychic attack: it ignores any and all modifiers to the hit roll, so penalties (like Stealth or -1 to hit) are ignored, bonuses still count.',
 };

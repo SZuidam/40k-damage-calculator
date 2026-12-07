@@ -148,8 +148,11 @@ describe('core abilities', () => {
     const target = defender(10, 4, 3, 2, null, [], { stealth: true });
     const hitsOf = (w: typeof boltRifles) => weaponCalc(breakdown([w], target).weapons[0], 0, target).lines.find((l) => l.step === 'Hits')!;
     const cover = hitsOf({ ...boltRifles, abilities: { ...boltRifles.abilities, ignoresCover: true } });
-    expect(cover.formula).toBe('10 × 4/6');
-    expect(cover.notes[1]).toBe('Stealth: the target has the benefit of cover, but this weapon Ignores Cover, so there is no -1 to hit.');
+    // The benefit of cover from Stealth can't be ignored: still -1 to hit.
+    expect(cover.formula).toBe('10 × 3/6');
+    expect(cover.notes[1]).toBe(
+      "Stealth: the target always has the benefit of cover, so ranged attacks get -1 to hit (hit roll modifiers add up to at most +1 / -1). This weapon Ignores Cover, but the benefit of cover from Stealth can't be ignored.",
+    );
     const ignoring = hitsOf({ ...boltRifles, abilities: { ...boltRifles.abilities, ignoresHitModifiers: true }, modifiers: { ...boltRifles.modifiers, hit: -1 } });
     expect(ignoring.formula).toBe('10 × 4/6');
     expect(ignoring.notes[1]).toMatch(/ignores hit modifiers, so its -1 to hit is ignored/);

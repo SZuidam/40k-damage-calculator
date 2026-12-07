@@ -1,5 +1,5 @@
 import { formatDiceSum, tryParseDice, type DiceExpr } from '../engine/dice';
-import { bonusAttacks, bonusDamage, hitModifier, hitModifiersIgnoredBy, ignoredHitPenalty, stealthIgnoredBy, stealthPenalty, woundModifier } from '../engine/rules';
+import { bonusAttacks, bonusDamage, hitModifier, hitModifiersIgnoredBy, ignoredHitPenalty, ignoresCoverAgainstStealth, stealthIgnoredBy, stealthPenalty, woundModifier } from '../engine/rules';
 import { activeAbilities, normaliseDice } from '../state/abilities';
 import { pickStats, skillValue } from '../state/presets';
 import { apAmount, applyAbilities, applyDefensiveAbilities, effectSummary, statAmount, woundPenalties, type SourcedAbility } from '../state/unitAbilities';
@@ -103,7 +103,8 @@ export function statChips(
   // "BS 3+ (+1)" while a hit modifier applies (abilities and the defender's Stealth against a
   // ranged weapon, capped at -1 / +1, as in the engine).
   const toHit = hitModifier(resolved, defender);
-  // Ignores Cover / Psychic / Ignores hit modifiers: say what they cancel (the weapon's ability chip shows the ability itself).
+  // Psychic / Ignores hit modifiers: say what they cancel (the weapon's ability chip shows the ability
+  // itself). Ignores Cover cancels nothing: the benefit of cover from Stealth can't be ignored, so say that.
   const ignored = ignoredHitPenalty(resolved, defender);
   const ignoredBy = stealthIgnoredBy(resolved, defender);
   const modifiersIgnoredBy = hitModifiersIgnoredBy(resolved);
@@ -113,7 +114,7 @@ export function statChips(
   const ignoredParts = [stealthIgnored ? 'the defender’s Stealth (-1 to hit)' : '', fromAbilities > 0 ? `-${fromAbilities} to hit from abilities` : ''].filter(Boolean);
   const ignoring = modifiersIgnoredBy === 'psychic' ? 'This Psychic weapon ignores hit modifiers' : 'This weapon ignores hit modifiers';
   const ignoredNote = [
-    ignoredBy === 'ignoresCover' ? ' The defender’s Stealth gives no -1 to hit: this weapon Ignores Cover.' : '',
+    ignoresCoverAgainstStealth(resolved, defender) && stealthPenalty(resolved, defender) > 0 ? ' This weapon Ignores Cover, but the benefit of cover from Stealth can’t be ignored.' : '',
     ignoredParts.length > 0 ? ` ${ignoring}, so ${ignoredParts.join(' and ')} ${ignoredParts.length > 1 ? 'are' : 'is'} ignored.` : '',
   ].join('');
   if (resolved.abilities.torrent) {

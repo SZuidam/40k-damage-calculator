@@ -116,8 +116,9 @@ const capModifier = (total: number) => Math.max(-MAX_ROLL_MODIFIER, Math.min(MAX
 
 /**
  * Stealth: a defender with it always has the benefit of cover, which gives ranged attacks against
- * it -1 to hit. Returns what it subtracts from the hit roll of `weapon` (1 or 0); a weapon without
- * a type counts as ranged.
+ * it -1 to hit. That benefit of cover can't be ignored (Ignores Cover doesn't cancel it); only
+ * Psychic / Ignores hit modifiers ignore the -1. Returns what it subtracts from the hit roll of
+ * `weapon` (1 or 0); a weapon without a type counts as ranged.
  */
 export function stealthPenalty(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): number {
   return wouldStealth(weapon, defender) && stealthIgnoredBy(weapon, defender) === null ? 1 : 0;
@@ -129,8 +130,8 @@ type HitWeapon = { type?: WeaponType; abilities?: Pick<WeaponAbilities, 'ignores
 /** The weapon abilities that ignore the hit roll's penalties and keep its bonuses. */
 export type HitModifiersIgnoredBy = 'psychic' | 'ignoresHitModifiers';
 
-/** What cancels the defender's Stealth for a weapon: Ignores Cover, or an ability that ignores hit modifiers. */
-export type StealthIgnoredBy = 'ignoresCover' | HitModifiersIgnoredBy;
+/** What cancels the defender's Stealth for a weapon: an ability that ignores hit modifiers (not Ignores Cover). */
+export type StealthIgnoredBy = HitModifiersIgnoredBy;
 
 /**
  * Which ability makes `weapon` ignore the hit roll's penalties (keeping its bonuses): Psychic
@@ -146,17 +147,23 @@ const wouldStealth = (weapon: HitWeapon, defender?: Pick<DefenderProfile, 'steal
 
 /**
  * Why the defender's Stealth gives `weapon` no -1 to hit although it would (a ranged weapon
- * against Stealth): Ignores Cover (named first), Psychic or Ignores hit modifiers; null when
- * Stealth applies or doesn't concern it.
+ * against Stealth): Psychic or Ignores hit modifiers; null when Stealth applies or doesn't
+ * concern it. Ignores Cover never cancels it: the benefit of cover from Stealth can't be ignored.
  */
 export function stealthIgnoredBy(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): StealthIgnoredBy | null {
-  if (!wouldStealth(weapon, defender)) return null;
-  if (weapon.abilities?.ignoresCover) return 'ignoresCover';
-  return hitModifiersIgnoredBy(weapon);
+  return wouldStealth(weapon, defender) ? hitModifiersIgnoredBy(weapon) : null;
 }
 
 /**
- * The hit roll modifier from abilities and the defender's Stealth (ranged only, not with Ignores
+ * A ranged weapon with Ignores Cover against a Stealth defender: Ignores Cover has no effect there,
+ * because the benefit of cover from Stealth can't be ignored (for the explanatory notes).
+ */
+export function ignoresCoverAgainstStealth(weapon: HitWeapon, defender?: Pick<DefenderProfile, 'stealth'>): boolean {
+  return wouldStealth(weapon, defender) && weapon.abilities?.ignoresCover === true;
+}
+
+/**
+ * The hit roll modifier from abilities and the defender's Stealth (ranged only, also with Ignores
  * Cover), capped at -1 / +1. With Psychic or Ignores hit modifiers the penalties are ignored and
  * the bonuses kept: Stealth drops out and a net negative from abilities becomes 0. (Abilities are summed
  * before this, so a +1 and a -1 from abilities cancel out first.)

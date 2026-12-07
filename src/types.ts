@@ -84,8 +84,9 @@ export interface WeaponAbilities {
    */
   torrent: boolean;
   /**
-   * Ignores Cover: the target's benefit of cover (Stealth) doesn't apply to these attacks, so
-   * Stealth gives them no -1 to hit.
+   * Ignores Cover: the target doesn't get the benefit of cover against these attacks. The benefit
+   * of cover from Stealth can't be ignored, so Stealth still gives them -1 to hit (Stealth is the
+   * only cover the app models, so this has no effect on the maths).
    */
   ignoresCover: boolean;
   /**

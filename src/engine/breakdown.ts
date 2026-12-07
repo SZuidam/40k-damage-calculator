@@ -17,6 +17,7 @@ import {
   saveChance,
   hitModifiersIgnoredBy,
   ignoredHitPenalty,
+  ignoresCoverAgainstStealth,
   stealthIgnoredBy,
   stealthPenalty,
   woundRollFaces,
@@ -103,8 +104,10 @@ export interface WeaponBreakdown {
   hits: number;
   /** The defender's Stealth gives this (ranged) weapon -1 to hit (part of `hitModifier`). */
   stealth: boolean;
-  /** The defender has Stealth against this ranged weapon, but Ignores Cover, Psychic or Ignores hit modifiers cancels it. */
+  /** The defender has Stealth against this ranged weapon, but Psychic or Ignores hit modifiers cancels it (Ignores Cover doesn't). */
   stealthIgnoredBy: StealthIgnoredBy | null;
+  /** This ranged weapon has Ignores Cover against a Stealth defender, which doesn't help: the benefit of cover from Stealth can't be ignored. */
+  ignoresCoverVsStealth: boolean;
   /** The ability that makes this weapon ignore the hit roll's penalties (Psychic or Ignores hit modifiers), or null; null with Torrent. */
   hitModifiersIgnoredBy: HitModifiersIgnoredBy | null;
   /** How much Psychic / Ignores hit modifiers takes off the hit roll's penalties (Stealth and a net negative from abilities). */
@@ -272,6 +275,7 @@ export function weaponBreakdown(weapon: WeaponProfile, defender: DefenderProfile
     hits,
     stealth: !ctx.torrent && stealthPenalty(weapon, defender) > 0,
     stealthIgnoredBy: ctx.torrent ? null : stealthIgnoredBy(weapon, defender),
+    ignoresCoverVsStealth: !ctx.torrent && ignoresCoverAgainstStealth(weapon, defender),
     hitModifiersIgnoredBy: ctx.torrent ? null : hitModifiersIgnoredBy(weapon),
     ignoredHitPenalty: ctx.torrent ? 0 : ignoredHitPenalty(weapon, defender),
     lethal,

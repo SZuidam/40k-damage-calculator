@@ -90,15 +90,15 @@ function hitNote(b: WeaponBreakdown): string {
 }
 
 /**
- * The note on Stealth, when it gives this weapon -1 to hit, or when Ignores Cover / Psychic /
- * Ignores hit modifiers cancels it.
+ * The note on Stealth, when it gives this weapon -1 to hit (also with Ignores Cover: the benefit
+ * of cover from Stealth can't be ignored), or when Psychic / Ignores hit modifiers cancels it.
  */
 function stealthNote(b: WeaponBreakdown): string | null {
-  if (b.stealthIgnoredBy === 'ignoresCover') return 'Stealth: the target has the benefit of cover, but this weapon Ignores Cover, so there is no -1 to hit.';
   if (b.stealthIgnoredBy === 'psychic') return 'Stealth: the target has the benefit of cover, but this is a Psychic weapon, which ignores hit modifiers, so its -1 to hit is ignored.';
   if (b.stealthIgnoredBy === 'ignoresHitModifiers') return 'Stealth: the target has the benefit of cover, but this weapon ignores hit modifiers, so its -1 to hit is ignored.';
   if (!b.stealth) return null;
-  return 'Stealth: the target always has the benefit of cover, so ranged attacks get -1 to hit (hit roll modifiers add up to at most +1 / -1).';
+  const note = 'Stealth: the target always has the benefit of cover, so ranged attacks get -1 to hit (hit roll modifiers add up to at most +1 / -1).';
+  return b.ignoresCoverVsStealth ? `${note} This weapon Ignores Cover, but the benefit of cover from Stealth can't be ignored.` : note;
 }
 
 /** The note on Psychic / Ignores hit modifiers, when it ignores a -1 to hit from abilities (Stealth has its own note). */
