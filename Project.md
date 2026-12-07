@@ -10,7 +10,7 @@ A single-page browser app. You enter one or more attacking weapon profiles and a
 
 - **Vite 8 + vanilla TypeScript 7**, no UI framework. **Vitest 5** for the engine tests.
 - `npm run dev`: dev server
-- `npm test`: Vitest, run once (538 tests, about 10 s)
+- `npm test`: Vitest, run once (548 tests, about 15 s)
 - `npm run test:watch`: Vitest in watch mode
 - `npm run build`: `tsc --noEmit` + `vite build` to `dist/`
 - `tsconfig.json` uses strict mode, `verbatimModuleSyntax` and `noUnusedLocals/Parameters`. Use `import type` for types.
@@ -27,9 +27,20 @@ The app version lives in `package.json` (`version`) and is shown in the footer o
 
 Bump once per branch or pull request, not once per commit: if the branch already carries a bump, a further change only raises it when it moves the update into a bigger category. Use `npm version <x.y.z> --no-git-tag-version` so `package-lock.json` follows, and mention the new version in the session's notes below.
 
+## Changelog (instruction for every session)
+
+The release notes live in `CHANGELOG.md` at the repo root and are shown in the app under ☰ → **Changelog** (the link next to the version in the drawer footer). Vite imports the file as text (`?raw`) at build time, so editing it needs no code change; the dev server picks it up on reload.
+
+Format: one `## <version> · <YYYY-MM-DD>` heading per release, newest first (`|` or `-` also work as the separator), with light markup under it: bullet points (`- …`), `**bold**`, `*italic*` and paragraphs, the same markup as ability descriptions (`ui/markup.ts`). HTML comments and the `# Changelog` title are ignored. A heading without a valid date still shows, without a date.
+
+When a change bumps the version (see *Versioning*), its release gets an entry, written from the user's point of view: what changed in the app, not how the code changed.
+
+**Hard rule:** never add, edit or remove an entry in `CHANGELOG.md` without the user's explicit go-ahead. Draft the entry in chat first so the user can proofread it, and only write it to the file after they approve it (with any edits they ask for). Approving a plan or a code change does not count as approving its changelog entry.
+
 ## Layout
 
 ```
+CHANGELOG.md            release notes per version (see *Changelog*), read at build time and shown under ☰ → Changelog
 index.html              static shell: sticky app bar (☰), attacker panel (unit picker host, conditions, loadout host), defender panel (unit picker host, defender host), run bar, results section
 src/
   main.ts               app state, wiring of the main page (attacker and defender pickers, loadout rows, defender panel), the drawer and its tabs (Armies · Units · Keywords · Settings), simulate button
@@ -47,6 +58,7 @@ src/
     *.test.ts           tests next to each module
   state/                pure, DOM-free, unit-tested
     ids.ts              uid()
+    changelog.ts        parseChangelog (CHANGELOG.md → { version, date, body } per release, comments and title ignored), formatChangelogDate ("7 December 2026")
     storage.ts          loadState / saveState (key damage-calculator:v5), v4 → v5 (fromV4: armies, units, conditions, iterations), shape checks (incl. toArmy / toDetachment / toUnit / toLoadoutRow), defaults (the example army and unit)
     loadout.ts          the main page's picks: newLoadout, syncLoadout, armyOf, unitsOfArmy, armyChoices, defaultArmyId, reconcileAttacker / reconcileDefender (incl. the ticked detachments), selectedDetachments, carriedWeapons, resolveLoadout (engine input), defenderOf (with the core abilities rules grant)
     abilities.ts        ability labels, "Add ability…" choices, withAbilityValue, withAntiValue / withoutAnti, parseAntiValue, sameAbilities
@@ -59,8 +71,9 @@ src/
   ui/
     dom.ts              h() element builder, field/select helpers, option lists
     validation.ts       validateWeaponStats / validateLoadoutRow / validateDefender / validateUnit / validateArmy / detachmentError / validateIterations, abilityValueError, antiValueError, LIMITS
+    changelogModal.ts   openChangelog(): the Changelog pop-up (each release's version, date and rendered markup, newest first), from the drawer footer
     modal.ts            openModal() around a native <dialog>, confirmDialog(), promptName() (optional validate)
-    drawer.ts           Drawer class: the configuration <dialog> sliding in from the right, ARIA tabs (Armies · Units · Keywords · Settings), open(tab?), footer with the app version
+    drawer.ts           Drawer class: the configuration <dialog> sliding in from the right, ARIA tabs (Armies · Units · Keywords · Settings), open(tab?), footer with the Changelog link and the app version
     menu.ts             Menu class: ⋯ button + menu (arrow keys, Esc, click outside, disabled items with a reason)
     weaponModal.ts      openWeaponModal(initial?, { takenNames? }): create or edit a weapon profile of a unit (Ranged / Melee, stats, abilities)
     weaponAbilityEditor.ts  weaponAbilityEditor(): the "Add ability…" dropdown + chips, shared by the weapon modal and "Gain weapon abilities" effects
@@ -585,6 +598,14 @@ The kill count of a sequence of damage rolls (with excess damage lost) stays the
 **Sv 7+ (same session):** the Sv dropdown's "None" option is now labelled **7+**, as on datasheets (still stored as 7, so saved units and share links are unchanged); the chip, stat lines, unit summaries and the calculation show `Sv 7+` instead of `Sv –` / "no armour save". The engine already treated 7 as a save that can't pass.
 
 **Verification:** `npm test` 538/538 (new: rules incl. melee, the bonus kept and the naming order with Ignores hit modifiers / Ignores Cover, simulate vs exact and breakdown incl. Torrent, choice / summary / compare / remove, `grantAbilities`, storage load and round trip, calculation notes). `npm run build` is clean. Not checked in the browser.
+
+## Changelog (session 33, 2026-12-07, branch `changelog`)
+
+**What (user request):** the drawer footer reads **Changelog · Version 1.4.0**; the Changelog link opens a centred pop-up above the drawer with every release's version, date and changes, newest first. The entries live in a plain `CHANGELOG.md` at the repo root so both the user and Claude can edit them (see *Changelog* for the format and the approval rule). History is backfilled from 1.0.0 to 1.3.0. Version **1.4.0** (new feature).
+
+**Code:** `state/changelog.ts` (`parseChangelog`, `formatChangelogDate`: parsed as a local date so time zones can't shift it, en-GB). `ui/changelogModal.ts` imports `../../CHANGELOG.md?raw` (typed by `vite/client`) and builds the body with `openModal` (`modal--wide modal--changelog`, `cancelValue: undefined`, initial focus on ✕) and `renderMarkup` inside a `.markup` wrapper; with no entries it shows "No changes recorded yet.". `drawer.ts`: the footer holds a `.link-button` "Changelog" button, a `·` and the version; focus returns to the button when the pop-up closes. CSS: `.drawer-foot` is a right-aligned flex row, new `.link-button`, `.changelog-entry` (border-top between entries, header row with the version left and the muted date right).
+
+**Verification:** `npm test` 548/548 (new: `changelog.test.ts`: order, the three separators, comments and title ignored, multi-line bodies, `###` kept in the body, missing or invalid dates, empty file, CRLF, date formatting). `npm run build` is clean (the markdown ends up in the bundle). Not checked in the browser (the Chrome extension was not connected).
 
 ## Housekeeping
 

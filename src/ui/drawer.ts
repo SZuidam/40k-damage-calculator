@@ -1,3 +1,4 @@
+import { openChangelog } from './changelogModal';
 import { h } from './dom';
 
 export type DrawerTab = 'armies' | 'units' | 'keywords' | 'settings';
@@ -46,6 +47,10 @@ export class Drawer {
     }
     tablist.addEventListener('keydown', (event) => this.onTabKeydown(event));
 
+    // The changelog opens on top of the drawer; focus returns to this button when it closes.
+    const changelogButton = h('button', { type: 'button', class: 'link-button' }, 'Changelog');
+    changelogButton.addEventListener('click', () => void openChangelog());
+
     this.dialog = h(
       'dialog',
       { class: 'drawer', 'aria-labelledby': titleId },
@@ -55,7 +60,7 @@ export class Drawer {
         h('div', { class: 'drawer-head' }, h('h2', { id: titleId }, 'Configuration'), close),
         tablist,
         panelHost,
-        h('footer', { class: 'drawer-foot' }, `Version ${__APP_VERSION__}`),
+        h('footer', { class: 'drawer-foot' }, changelogButton, h('span', { 'aria-hidden': 'true' }, '·'), h('span', {}, `Version ${__APP_VERSION__}`)),
       ),
     );
 
