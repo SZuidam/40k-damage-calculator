@@ -605,7 +605,7 @@ The kill count of a sequence of damage rolls (with excess damage lost) stays the
 
 **Code:** `state/changelog.ts` (`parseChangelog`, `formatChangelogDate`: parsed as a local date so time zones can't shift it, en-GB). `ui/changelogModal.ts` imports `../../CHANGELOG.md?raw` (typed by `vite/client`) and builds the body with `openModal` (`modal--wide modal--changelog`, `cancelValue: undefined`, initial focus on ✕) and `renderMarkup` inside a `.markup` wrapper; with no entries it shows "No changes recorded yet.". `drawer.ts`: the footer holds a `.link-button` "Changelog" button, a `·` and the version; focus returns to the button when the pop-up closes. CSS: `.drawer-foot` is a right-aligned flex row, new `.link-button`, `.changelog-entry` (border-top between entries, header row with the version left and the muted date right).
 
-**Verification:** `npm test` 548/548 (new: `changelog.test.ts`: order, the three separators, comments and title ignored, multi-line bodies, `###` kept in the body, missing or invalid dates, empty file, CRLF, date formatting). `npm run build` is clean (the markdown ends up in the bundle). Not checked in the browser (the Chrome extension was not connected).
+**Verification:** `npm test` 548/548 (new: `changelog.test.ts`: order, the three separators, comments and title ignored, multi-line bodies, `###` kept in the body, missing or invalid dates, empty file, CRLF, date formatting). `npm run build` is clean (the markdown ends up in the bundle). Checked in the browser by the user.
 
 ## Housekeeping
 
